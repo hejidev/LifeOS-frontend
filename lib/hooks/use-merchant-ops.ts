@@ -66,9 +66,13 @@ export interface Attention {
   owedTotal: number;
   unreadNotifications: number;
   unreadChat: number;
+  unconfirmedCount: number;
+  unconfirmedTotal: number;
+  pendingRefunds: number;
 }
 
 export interface DailyReport {
+  businessName: string;
   date: string;
   currency: string;
   summary: {
@@ -82,10 +86,15 @@ export interface DailyReport {
     expenseCount: number;
     net: number;
     needsReview: number;
+    confirmedRevenue: number;
+    awaitingCount: number;
+    awaitingTotal: number;
+    disputedCount: number;
+    disputedTotal: number;
     creditCount: number;
     creditTotal: number;
   };
-  byPayment: { method: string; count: number; total: number }[];
+  byPayment: { method: string; count: number; total: number; unconfirmed: number }[];
   byStaff: { id: string | null; name: string; count: number; total: number }[];
   hourly: { hour: number; total: number; count: number }[];
   topProducts: { name: string; units: number; revenue: number }[];

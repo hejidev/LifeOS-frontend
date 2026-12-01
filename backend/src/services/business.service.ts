@@ -616,6 +616,13 @@ export async function updateSaleStatus(userId: string, id: string, status: strin
     });
   });
 
+  if (RESTORING.has(status)) {
+    await prisma.refundRequest.updateMany({
+      where: { saleId: id, status: "PENDING" },
+      data: { status: "CANCELLED", decisionNote: "The sale was reversed directly by the owner.", decidedByName: "Owner", decidedAt: new Date() },
+    });
+  }
+
   return serializeSale(sale);
 }
 

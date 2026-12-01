@@ -621,6 +621,7 @@ model BizProfile {
   staff                    BizStaff[]
   chatThreads              ChatThread[]
   stores                   Store[]
+  refundRequests           RefundRequest[]
 }
 
 model BizProduct {
@@ -1351,6 +1352,35 @@ model ReminderLog {
 
   @@unique([userId, kind, refId, period])
   @@index([createdAt])
+}
+
+enum RefundRequestStatus {
+  PENDING
+  APPROVED
+  DECLINED
+  CANCELLED
+}
+
+model RefundRequest {
+  id              String              @id @default(uuid())
+  bizProfileId    String
+  storeId         String?
+  saleId          String
+  receiptNumber   String
+  amount          Decimal
+  reason          String
+  status          RefundRequestStatus @default(PENDING)
+  requestedById   String
+  requestedByName String
+  decidedByName   String?
+  decisionNote    String?
+  createdAt       DateTime            @default(now())
+  decidedAt       DateTime?
+  bizProfile      BizProfile          @relation(fields: [bizProfileId], references: [id], onDelete: Cascade)
+
+  @@index([bizProfileId, status, createdAt])
+  @@index([saleId])
+  @@index([requestedById])
 }
 
 enum SaleConfirmation {

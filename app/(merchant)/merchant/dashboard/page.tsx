@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { AlertCircle, ArrowRight, Banknote, Bell, CheckCircle2, Eye, FileText, MessageSquare, Package, ShoppingCart, Wallet, ShieldCheck } from "lucide-react";
+import { AlertCircle, ArrowRight, Banknote, Bell, CheckCircle2, Eye, FileText, MessageSquare, Package, ShoppingCart, Wallet, ShieldCheck, RotateCcw } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -103,6 +103,7 @@ export default function MerchantOverviewPage() {
         { href: "/merchant/products", icon: Package, tint: "text-amber-500", label: plural(attention.data.lowStock, "product is running low", "products are running low"), count: attention.data.lowStock },
         { href: "/merchant/sales?view=review", icon: Eye, tint: "text-destructive", label: plural(attention.data.needsReview, "sale needs review", "sales need review"), count: attention.data.needsReview },
         { href: "/merchant/receivables", icon: Wallet, tint: "text-destructive", label: `${money(currency, attention.data.owedTotal)} unpaid across ${plural(attention.data.owedCount, "sale", "sales")}`, count: attention.data.owedCount },
+        { href: "/merchant/refunds", icon: RotateCcw, tint: "text-destructive", label: plural(attention.data.pendingRefunds ?? 0, "refund request is waiting for you", "refund requests are waiting for you"), count: attention.data.pendingRefunds ?? 0 },
         { href: "/merchant/chat", icon: MessageSquare, tint: "text-primary", label: plural(attention.data.unreadChat, "unread message", "unread messages"), count: attention.data.unreadChat },
         { href: "/merchant/notifications", icon: Bell, tint: "text-sky-500", label: plural(attention.data.unreadNotifications, "unread alert", "unread alerts"), count: attention.data.unreadNotifications },
       ].filter((row) => row.count > 0)

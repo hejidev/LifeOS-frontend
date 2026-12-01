@@ -37,7 +37,13 @@ export async function getDailyReport(userId: string, params: { date: string; off
 
   const paid = sales.filter((sale) => sale.status === "PAID");
   const refunded = sales.filter((sale) => sale.status === "REFUNDED");
+  const awaiting = paid.filter((sale) => sale.confirmation === "AWAITING");
+  const disputed = paid.filter((sale) => sale.confirmation === "DISPUTED");
+  const unconfirmed = [...awaiting, ...disputed];
+
   const revenue = paid.reduce((sum, sale) => sum + num(sale.total), 0);
+  const awaitingTotal = awaiting.reduce((sum, sale) => sum + num(sale.total), 0);
+  const disputedTotal = disputed.reduce((sum, sale) => sum + num(sale.total), 0);
   const expenseTotal = expenses.reduce((sum, expense) => sum + num(expense.amount), 0);
 
   const staffIds = [...new Set(paid.map((sale) => sale.staffId).filter((id): id is string => !!id))];
@@ -62,12 +68,20 @@ export async function getDailyReport(userId: string, params: { date: string; off
     }
   }
 
+  const unconfirmedByMethod = new Map<string, number>();
+  for (const sale of unconfirmed) unconfirmedByMethod.set(sale.paymentMethod, (unconfirmedByMethod.get(sale.paymentMethod) ?? 0) + num(sale.total));
+
   return {
     date: params.date,
     businessName: profile.businessName,
     currency: profile.currency,
     summary: {
       revenue,
+      confirmedRevenue: revenue - awaitingTotal - disputedTotal,
+      awaitingCount: awaiting.length,
+      awaitingTotal,
+      disputedCount: disputed.length,
+      disputedTotal,
       orders: paid.length,
       avgOrderValue: paid.length > 0 ? Math.round(revenue / paid.length) : 0,
       discounts: paid.reduce((sum, sale) => sum + num(sale.discount), 0),
@@ -80,7 +94,9 @@ export async function getDailyReport(userId: string, params: { date: string; off
       creditCount: sales.filter((sale) => sale.status === "PENDING").length,
       creditTotal: sales.filter((sale) => sale.status === "PENDING").reduce((sum, sale) => sum + num(sale.total), 0),
     },
-    byPayment: [...tally(paid, (sale) => sale.paymentMethod, (sale) => num(sale.total))].map(([method, value]) => ({ method, ...value })).sort((a, b) => b.total - a.total),
+    byPayment: [...tally(paid, (sale) => sale.paymentMethod, (sale) => num(sale.total))]
+      .map(([method, value]) => ({ method, ...value, unconfirmed: unconfirmedByMethod.get(method) ?? 0 }))
+      .sort((a, b) => b.total - a.total),
     byStaff: [...tally(paid, (sale) => sale.staffId ?? "unassigned", (sale) => num(sale.total))]
       .map(([id, value]) => ({ id: id === "unassigned" ? null : id, name: id === "unassigned" ? "Owner or unassigned" : staffNames.get(id) ?? "Former staff", ...value }))
       .sort((a, b) => b.total - a.total),
@@ -103,6 +119,8 @@ export async function getShiftSummary(userId: string, staffId: string, since: Da
     }),
   ]);
 
+  const awaiting = sales.filter((sale) => sale.confirmation === "AWAITING");
+
   return {
     since: since.toISOString(),
     currency: profile?.currency ?? "NGN",
@@ -112,23 +130,36 @@ export async function getShiftSummary(userId: string, staffId: string, since: Da
     discounts: sales.reduce((sum, sale) => sum + num(sale.discount), 0),
     byPayment: [...tally(sales, (sale) => sale.paymentMethod, (sale) => num(sale.total))].map(([method, value]) => ({ method, ...value })).sort((a, b) => b.total - a.total),
     refunded: { count: refunds._count, total: num(refunds._sum.total) },
+    awaiting: { count: awaiting.length, total: awaiting.reduce((sum, sale) => sum + num(sale.total), 0) },
   };
 }
 
 export async function getAttention(userId: string, storeId?: string) {
   const resolved = storeId ? await storeService.resolveStoreId(userId, storeId) : undefined;
-  const [inventory, needsReview, owed] = await Promise.all([
+  const scope = resolved ? { storeId: resolved } : {};
+
+  const [inventory, needsReview, owed, unconfirmed, pendingRefunds] = await Promise.all([
     prisma.storeInventory.findMany({
       where: { product: { userId, active: true }, ...(resolved ? { storeId: resolved } : {}) },
       select: { stock: true, lowStockAt: true },
     }),
-    prisma.bizSale.count({ where: { userId, needsReview: true, ...(resolved ? { storeId: resolved } : {}) } }),
+    prisma.bizSale.count({ where: { userId, needsReview: true, ...scope } }),
     prisma.bizSale.aggregate({ where: { userId, status: "PENDING" }, _sum: { total: true, amountPaid: true }, _count: true }),
+    prisma.bizSale.aggregate({
+      where: { userId, status: "PAID", confirmation: { in: ["AWAITING", "DISPUTED"] }, ...scope },
+      _sum: { total: true },
+      _count: true,
+    }),
+    prisma.refundRequest.count({ where: { bizProfile: { userId }, status: "PENDING" } }),
   ]);
+
   return {
     lowStock: inventory.filter((row) => row.stock <= row.lowStockAt).length,
     needsReview,
     owedCount: owed._count,
     owedTotal: Math.round((num(owed._sum.total) - num(owed._sum.amountPaid)) * 100) / 100,
+    unconfirmedCount: unconfirmed._count,
+    unconfirmedTotal: num(unconfirmed._sum.total),
+    pendingRefunds,
   };
 }

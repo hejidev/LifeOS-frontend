@@ -7,7 +7,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import {
   CheckCircle2, Clock, LogOut, Sparkles, Users, RotateCcw, MessageSquare, UserCircle2,
   Plus, Minus, ShoppingCart, X, Store, Receipt, Download, Printer, Search,
-  ScanLine, Camera, Monitor, CalendarClock, CloudOff,
+  ScanLine, Camera, Monitor, CalendarClock, CloudOff, Banknote
 } from "lucide-react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -30,7 +30,7 @@ import type {
 } from "@/lib/offline/types";
 import { StaffChatDialog, useStaffChatUnread } from "@/components/staff/staff-chat-dialog";
 import { StaffRegisterDialog } from "@/components/staff/staff-register-dialog";
-import { Banknote } from "lucide-react";
+import { StaffReturnsDialog } from "@/components/staff/staff-returns-dialog";
 
 
 const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
@@ -41,7 +41,7 @@ const PAYMENT_METHODS: PaymentMethod[] = ["CASH", "CARD", "TRANSFER", "MOBILE_MO
 
 const QUICK_ACTIONS = [
   { action: "CUSTOMER_ADDED", label: "Helped a customer", icon: Users, color: "text-sky-500 bg-sky-500/10" },
-  { action: "REFUND_ISSUED", label: "Processed a return", icon: RotateCcw, color: "text-amber-500 bg-amber-500/10" },
+  { action: "REFUND_ISSUED", label: "Request a refund", icon: RotateCcw, color: "text-amber-500 bg-amber-500/10" },
   { action: "OTHER", label: "Note", icon: MessageSquare, color: "text-violet-500 bg-violet-500/10" },
 ];
 
@@ -130,6 +130,7 @@ export default function StaffShiftPage() {
   const [myShifts, setMyShifts] = useState<any[]>([]);
   const [chatOpen, setChatOpen] = useState(false);
   const [registerOpen, setRegisterOpen] = useState(false);
+  const [returnsOpen, setReturnsOpen] = useState(false);
   const [noteOpen, setNoteOpen] = useState(false);
   const [note, setNote] = useState("");
   const [toast, setToast] = useState<{ type: "success" | "error"; message: string } | null>(null);
@@ -528,6 +529,11 @@ export default function StaffShiftPage() {
   }
 
   async function handleQuickAction(action: string, label: string) {
+    if (action === "REFUND_ISSUED") {
+      setReturnsOpen(true);
+      return;
+    }
+
     if (action === "OTHER") {
       setNoteOpen(true);
       return;
@@ -1053,6 +1059,8 @@ export default function StaffShiftPage() {
           )}
         </DialogContent>
       </Dialog>
+
+      <StaffReturnsDialog open={returnsOpen} onOpenChange={setReturnsOpen} currency={currency} enabled={online && !sessionExpired} />
 
       <StaffRegisterDialog open={registerOpen} onOpenChange={setRegisterOpen} currency={currency} enabled={online && !sessionExpired} />
 
