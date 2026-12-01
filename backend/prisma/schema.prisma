@@ -622,6 +622,10 @@ model BizProfile {
   chatThreads              ChatThread[]
   stores                   Store[]
   refundRequests           RefundRequest[]
+
+  suppliers                Supplier[]
+  purchaseOrders           PurchaseOrder[]
+  stocktakes               Stocktake[]
 }
 
 model BizProduct {
@@ -1381,6 +1385,101 @@ model RefundRequest {
   @@index([bizProfileId, status, createdAt])
   @@index([saleId])
   @@index([requestedById])
+}
+
+enum PurchaseStatus {
+  DRAFT
+  ORDERED
+  PARTIAL
+  RECEIVED
+  CANCELLED
+}
+
+enum StocktakeStatus {
+  OPEN
+  COMPLETED
+  CANCELLED
+}
+
+model Supplier {
+  id           String          @id @default(uuid())
+  bizProfileId String
+  name         String
+  phone        String?
+  email        String?
+  notes        String?
+  active       Boolean         @default(true)
+  createdAt    DateTime        @default(now())
+  updatedAt    DateTime        @updatedAt
+  bizProfile   BizProfile      @relation(fields: [bizProfileId], references: [id], onDelete: Cascade)
+  orders       PurchaseOrder[]
+
+  @@unique([bizProfileId, name])
+  @@index([bizProfileId])
+}
+
+model PurchaseOrder {
+  id            String         @id @default(uuid())
+  bizProfileId  String
+  storeId       String
+  supplierId    String?
+  number        String
+  status        PurchaseStatus @default(DRAFT)
+  note          String?
+  total         Decimal        @default(0)
+  createdByName String
+  orderedAt     DateTime?
+  receivedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  bizProfile    BizProfile     @relation(fields: [bizProfileId], references: [id], onDelete: Cascade)
+  supplier      Supplier?      @relation(fields: [supplierId], references: [id])
+  items         PurchaseItem[]
+
+  @@unique([bizProfileId, number])
+  @@index([bizProfileId, status, createdAt])
+}
+
+model PurchaseItem {
+  id        String        @id @default(uuid())
+  orderId   String
+  productId String
+  name      String
+  quantity  Int
+  received  Int           @default(0)
+  unitCost  Decimal
+  order     PurchaseOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+model Stocktake {
+  id            String          @id @default(uuid())
+  bizProfileId  String
+  storeId       String
+  name          String
+  status        StocktakeStatus @default(OPEN)
+  createdByName String
+  createdAt     DateTime        @default(now())
+  completedAt   DateTime?
+  bizProfile    BizProfile      @relation(fields: [bizProfileId], references: [id], onDelete: Cascade)
+  items         StocktakeItem[]
+
+  @@index([bizProfileId, storeId, status])
+}
+
+model StocktakeItem {
+  id          String    @id @default(uuid())
+  stocktakeId String
+  productId   String
+  name        String
+  category    String?
+  expected    Int
+  counted     Int?
+  cost        Decimal?
+  stocktake   Stocktake @relation(fields: [stocktakeId], references: [id], onDelete: Cascade)
+
+  @@unique([stocktakeId, productId])
 }
 
 enum SaleConfirmation {

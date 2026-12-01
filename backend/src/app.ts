@@ -79,6 +79,9 @@ import paymentConfirmationRoutes from "./routes/payment-confirmation.routes";
 
 import refundRequestRoutes from "./routes/refund-request.routes";
 
+import purchasingRoutes from "./routes/purchasing.routes";
+import stocktakeRoutes from "./routes/stocktake.routes";
+
 import { errorHandler } from "./middlewares/errorHandler.middleware";
 import { startCronJobs } from "./config/cron";
 
@@ -172,6 +175,8 @@ app.use("/api", pingRoutes);
 // generic block's blanket requireAuth intercept these requests first.
 app.use("/api/payment-confirmation", paymentConfirmationRoutes);
 app.use("/api/refund-requests", refundRequestRoutes);
+app.use("/api/purchasing", purchasingRoutes);
+app.use("/api/stocktakes", stocktakeRoutes);
 app.use("/api/discover", discoverRoutes);
 app.use("/api/merchant", merchantRoutes);
 app.use("/api/merchant/staff", staffRoutes);

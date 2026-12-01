@@ -8,6 +8,8 @@ import {
   MessageSquare, Bell,
   ShieldCheck,
   RotateCcw,
+  Store,
+  DollarSign,
 } from "lucide-react";
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarHeader,
@@ -27,6 +29,8 @@ const nav = [
   { href: "/merchant/refunds", label: "Refunds", icon: RotateCcw },
   { href: "/merchant/customers", label: "Customers", icon: Users },
   { href: "/merchant/expenses", label: "Expenses", icon: Receipt },
+  { href: "/merchant/purchasing", label: "Purchasing", icon: DollarSign },
+  { href: "/merchant/stock-count", label: "Stock count", icon: Store },
   { href: "/merchant/reports", label: "Daily Report", icon: FileText },
   { href: "/merchant/analytics", label: "Analytics", icon: BarChart3 },
   { href: "/merchant/chat", label: "Team Chat", icon: MessageSquare },
