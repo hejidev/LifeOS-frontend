@@ -18,7 +18,7 @@ export const staffRecentSales = asyncHandler(async (req: StaffRequest, res: Resp
 );
 
 export const staffCreate = asyncHandler(async (req: StaffRequest, res: Response) =>
-  res.status(201).json({ request: await service.createRequest(context(req), req.body.saleId, req.body.reason) })
+  res.status(201).json({ request: await service.createRequest(context(req), req.body.saleId, req.body.reason, req.body.items, req.body.restock) })
 );
 
 export const staffList = asyncHandler(async (req: StaffRequest, res: Response) => res.json({ requests: await service.listMine(context(req)) }));

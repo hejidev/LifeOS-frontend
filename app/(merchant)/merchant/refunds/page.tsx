@@ -83,6 +83,9 @@ export default function RefundsPage() {
                     </div>
                     <p className="text-xs text-muted-foreground">{row.requestedByName} · {when(row.createdAt)}</p>
                     <p className="text-sm">"{row.reason}"</p>
+                    <p className="text-xs text-muted-foreground">
+                      {row.items ? `Returning ${row.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}${row.restock ? "" : " (damaged, not restocked)"}` : "Whole sale"}
+                    </p>
                     {row.status !== "PENDING" ? (
                       <p className="text-[11px] text-muted-foreground">
                         {row.status === "APPROVED" ? "Approved" : row.status === "DECLINED" ? "Declined" : "Closed"} by {row.decidedByName ?? "the owner"}{row.decisionNote ? ` · ${row.decisionNote}` : ""}

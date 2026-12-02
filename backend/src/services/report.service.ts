@@ -41,7 +41,7 @@ export async function getDailyReport(userId: string, params: { date: string; off
   const disputed = paid.filter((sale) => sale.confirmation === "DISPUTED");
   const unconfirmed = [...awaiting, ...disputed];
 
-  const revenue = paid.reduce((sum, sale) => sum + num(sale.total), 0);
+  const revenue = paid.reduce((sum, sale) => sum + num(sale.total) - num(sale.refundedTotal), 0);
   const awaitingTotal = awaiting.reduce((sum, sale) => sum + num(sale.total), 0);
   const disputedTotal = disputed.reduce((sum, sale) => sum + num(sale.total), 0);
   const expenseTotal = expenses.reduce((sum, expense) => sum + num(expense.amount), 0);
@@ -85,8 +85,8 @@ export async function getDailyReport(userId: string, params: { date: string; off
       orders: paid.length,
       avgOrderValue: paid.length > 0 ? Math.round(revenue / paid.length) : 0,
       discounts: paid.reduce((sum, sale) => sum + num(sale.discount), 0),
-      refundedCount: refunded.length,
-      refundedTotal: refunded.reduce((sum, sale) => sum + num(sale.total), 0),
+      refundedCount: refunded.length + paid.filter((sale) => num(sale.refundedTotal) > 0).length,
+      refundedTotal: refunded.reduce((sum, sale) => sum + num(sale.total), 0) + paid.reduce((sum, sale) => sum + num(sale.refundedTotal), 0),
       expenses: expenseTotal,
       expenseCount: expenses.length,
       net: revenue - expenseTotal,

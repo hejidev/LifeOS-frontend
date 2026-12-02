@@ -64,11 +64,13 @@ function serializeSale(s: any) {
       quantity: it.quantity,
       unitPrice: num(it.unitPrice),
       lineTotal: num(it.lineTotal),
+      returned: it.returned ?? 0,
     })),
     subtotal: num(s.subtotal),
     discount: num(s.discount),
     total: num(s.total),
     amountPaid: num(s.amountPaid),
+    refundedTotal: num(s.refundedTotal),
     balance: s.status === "PENDING" ? Math.max(0, Math.round((num(s.total) - num(s.amountPaid)) * 100) / 100) : 0,
     paymentMethod: s.paymentMethod,
     status: s.status,
@@ -560,6 +562,11 @@ export async function updateSaleStatus(userId: string, id: string, status: strin
   if (RESTORING.has(existing.status)) {
     throw new AppError(`This sale is already ${existing.status.toLowerCase()} and can't be changed.`, 409);
   }
+
+  if (RESTORING.has(status) && num(existing.refundedTotal) > 0) {
+    throw new AppError("Part of this sale was already returned. Use Return items for what's left.", 409);
+  }
+
   if (existing.status === "PENDING" && status === "PAID") {
     return collectPayment(userId, id, { method: existing.paymentMethod, actor: { type: "OWNER", id: userId, name: "Owner" } });
   }
@@ -759,7 +766,7 @@ export async function getDashboard(userId: string, params: { range?: string; fro
     prisma.bizExpense.findMany({ where: { userId, date: { gte: start, lt: end }, ...storeFilter } }),
   ]);
 
-  const revenue = sales.reduce((sum, s) => sum + num(s.total), 0);
+  const revenue = sales.reduce((sum, s) => sum + num(s.total) - num(s.refundedTotal), 0);
   const prevRevenue = prevSales.reduce((sum, s) => sum + num(s.total), 0);
   const revenueChange = prevRevenue > 0 ? Math.round(((revenue - prevRevenue) / prevRevenue) * 100) : null;
   const totalExpenses = expenses.reduce((sum, e) => sum + num(e.amount), 0);

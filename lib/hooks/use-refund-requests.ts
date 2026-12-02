@@ -14,6 +14,8 @@ export interface RefundRequestRow {
   requestedByName: string;
   decidedByName: string | null;
   decisionNote: string | null;
+  items: { itemId: string; name: string; quantity: number }[] | null;
+  restock: boolean;
   createdAt: string;
   decidedAt: string | null;
 }

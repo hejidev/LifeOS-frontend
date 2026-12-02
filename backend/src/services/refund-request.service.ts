@@ -1,8 +1,11 @@
+import type { Prisma } from "@prisma/client";
 import { prisma } from "../config/prisma";
 import { AppError } from "../lib/errors";
 import * as businessService from "./business.service";
 import { createNotification } from "./notification.service";
 import { sendPushToStaff } from "./push.service";
+import { computeReturn, processReturn } from "./sale-return.service";
+import type { ReturnLine } from "./sale-return.service";
 
 const WINDOW_DAYS = 14;
 const MAX_OPEN_PER_STAFF = 10;
@@ -13,6 +16,12 @@ export interface StaffContext {
   bizProfileId: string;
   storeId: string;
   role: string;
+}
+
+interface RequestItem {
+  itemId: string;
+  name: string;
+  quantity: number;
 }
 
 async function profileOf(bizProfileId: string) {
@@ -28,6 +37,8 @@ function serialize(row: {
   amount: unknown;
   reason: string;
   status: string;
+  items: unknown;
+  restock: boolean;
   requestedByName: string;
   decidedByName: string | null;
   decisionNote: string | null;
@@ -41,6 +52,8 @@ function serialize(row: {
     amount: num(row.amount),
     reason: row.reason,
     status: row.status,
+    items: Array.isArray(row.items) ? (row.items as unknown as RequestItem[]) : null,
+    restock: row.restock,
     requestedByName: row.requestedByName,
     decidedByName: row.decidedByName,
     decisionNote: row.decisionNote,
@@ -63,35 +76,35 @@ export async function listRecentSales(ctx: StaffContext, search?: string) {
       ...(ctx.role === "MANAGER" ? {} : { staffId: ctx.staffId }),
       ...(term ? { receiptNumber: { contains: term, mode: "insensitive" as const } } : {}),
     },
-    include: { items: { select: { name: true, quantity: true } }, customer: { select: { name: true } } },
+    include: { items: { select: { id: true, name: true, quantity: true, returned: true, lineTotal: true } }, customer: { select: { name: true } } },
     orderBy: { createdAt: "desc" },
     take: 30,
   });
 
-  const open = await prisma.refundRequest.findMany({
-    where: { saleId: { in: sales.map((sale) => sale.id) }, status: "PENDING" },
-    select: { saleId: true },
-  });
+  const open = await prisma.refundRequest.findMany({ where: { saleId: { in: sales.map((sale) => sale.id) }, status: "PENDING" }, select: { saleId: true } });
   const requested = new Set(open.map((row) => row.saleId));
 
   return sales.map((sale) => ({
     id: sale.id,
     receiptNumber: sale.receiptNumber,
+    subtotal: num(sale.subtotal),
     total: num(sale.total),
+    refundedTotal: num(sale.refundedTotal),
     paymentMethod: sale.paymentMethod,
     customerName: sale.customer?.name ?? null,
     createdAt: sale.createdAt.toISOString(),
     summary: `${sale.items.slice(0, 2).map((item) => `${item.quantity} × ${item.name}`).join(", ")}${sale.items.length > 2 ? "..." : ""}`,
+    items: sale.items.map((item) => ({ id: item.id, name: item.name, quantity: item.quantity, returned: item.returned, lineTotal: num(item.lineTotal) })),
     hasPendingRequest: requested.has(sale.id),
   }));
 }
 
-export async function createRequest(ctx: StaffContext, saleId: string, reason: string) {
+export async function createRequest(ctx: StaffContext, saleId: string, reason: string, lines: ReturnLine[] | undefined, restock: boolean) {
   const profile = await profileOf(ctx.bizProfileId);
   const staff = await prisma.bizStaff.findFirst({ where: { id: ctx.staffId, bizProfileId: ctx.bizProfileId }, select: { name: true, status: true } });
   if (!staff || staff.status !== "ACTIVE") throw new AppError("Your account is suspended", 403);
 
-  const sale = await prisma.bizSale.findFirst({ where: { id: saleId, userId: profile.userId, storeId: ctx.storeId, status: "PAID" } });
+  const sale = await prisma.bizSale.findFirst({ where: { id: saleId, userId: profile.userId, storeId: ctx.storeId, status: "PAID" }, include: { items: true } });
   if (!sale) throw new AppError("That sale can't be refunded. It may already be refunded or belong to another location.", 404);
   if (ctx.role !== "MANAGER" && sale.staffId !== ctx.staffId) throw new AppError("You can only request refunds for sales you rang up.", 403);
   if (Date.now() - sale.createdAt.getTime() > WINDOW_DAYS * 86_400_000) throw new AppError(`Refunds can only be requested within ${WINDOW_DAYS} days. Ask the owner.`, 400);
@@ -103,23 +116,37 @@ export async function createRequest(ctx: StaffContext, saleId: string, reason: s
   if (duplicate) throw new AppError("A refund request for this sale is already waiting for the owner.", 409);
   if (open >= MAX_OPEN_PER_STAFF) throw new AppError("You have too many requests waiting. Ask the owner to clear them first.", 429);
 
+  let amount = num(sale.total) - num(sale.refundedTotal);
+  let items: Prisma.InputJsonValue | undefined;
+
+  if (lines && lines.length > 0) {
+    const plan = computeReturn(sale, lines);
+    amount = plan.amount;
+    items = plan.picked.map(({ item, quantity }) => ({ itemId: item.id, name: item.name, quantity }));
+  } else if (num(sale.refundedTotal) > 0) {
+    throw new AppError("Part of this sale was already returned. Choose the items to return.", 400);
+  }
+
   const request = await prisma.refundRequest.create({
     data: {
       bizProfileId: ctx.bizProfileId,
       storeId: ctx.storeId,
       saleId,
       receiptNumber: sale.receiptNumber,
-      amount: sale.total,
+      amount,
       reason,
+      items,
+      restock,
       requestedById: ctx.staffId,
       requestedByName: staff.name,
     },
   });
 
+  const what = items ? `${(items as unknown as RequestItem[]).reduce((sum, item) => sum + item.quantity, 0)} item(s) from` : "all of";
   await createNotification(profile.userId, {
     type: "ALERT",
     title: "Refund requested",
-    message: `${staff.name} wants to refund ${sale.receiptNumber} (${profile.currency} ${num(sale.total).toLocaleString()}): ${reason}`,
+    message: `${staff.name} wants to return ${what} ${sale.receiptNumber} (${profile.currency} ${amount.toLocaleString()}): ${reason}`,
     actionUrl: "/merchant/refunds",
   });
 
@@ -160,8 +187,11 @@ export async function approve(userId: string, id: string, ownerName: string) {
   });
   if (claimed.count === 0) throw new AppError("This request was already handled.", 409);
 
+  const lines = Array.isArray(request.items) ? (request.items as unknown as RequestItem[]).map((item) => ({ itemId: item.itemId, quantity: item.quantity })) : null;
+
   try {
-    await businessService.updateSaleStatus(userId, request.saleId, "REFUNDED");
+    if (lines) await processReturn(userId, request.saleId, lines, { restock: request.restock, actor: { type: "OWNER", id: userId, name: ownerName } });
+    else await businessService.updateSaleStatus(userId, request.saleId, "REFUNDED");
   } catch (err) {
     await prisma.refundRequest.updateMany({ where: { id }, data: { status: "PENDING", decidedByName: null, decidedAt: null } });
     throw err;
@@ -170,11 +200,7 @@ export async function approve(userId: string, id: string, ownerName: string) {
   await prisma.bizStaffActivity.create({
     data: { staffId: request.requestedById, bizProfileId: request.bizProfileId, action: "REFUND_ISSUED", description: `Refund approved for ${request.receiptNumber}` },
   });
-  void sendPushToStaff([request.requestedById], {
-    title: "Refund approved",
-    body: `${request.receiptNumber} was refunded by ${ownerName}.`,
-    data: { kind: "refund", requestId: id },
-  }).catch(() => {});
+  void sendPushToStaff([request.requestedById], { title: "Refund approved", body: `${request.receiptNumber} was refunded by ${ownerName}.`, data: { kind: "refund", requestId: id } }).catch(() => {});
 
   return { ok: true };
 }
@@ -188,11 +214,7 @@ export async function decline(userId: string, id: string, note: string | undefin
   });
   if (claimed.count === 0) throw new AppError("This request was already handled.", 409);
 
-  void sendPushToStaff([request.requestedById], {
-    title: "Refund declined",
-    body: `${request.receiptNumber}: ${note || "The owner declined this refund."}`,
-    data: { kind: "refund", requestId: id },
-  }).catch(() => {});
+  void sendPushToStaff([request.requestedById], { title: "Refund declined", body: `${request.receiptNumber}: ${note || "The owner declined this refund."}`, data: { kind: "refund", requestId: id } }).catch(() => {});
 
   return { ok: true };
 }

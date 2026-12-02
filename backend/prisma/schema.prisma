@@ -698,6 +698,7 @@ model BizSale {
   confirmation     SaleConfirmation @default(NOT_REQUIRED)
   confirmedAt      DateTime?
   confirmedByName  String?
+  refundedTotal    Decimal          @default(0)
 
   @@index([userId, confirmation])
 
@@ -720,6 +721,7 @@ model BizSaleItem {
   lineTotal Decimal
   product   BizProduct? @relation(fields: [productId], references: [id])
   sale      BizSale     @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  returned  Int         @default(0)
 
   @@index([saleId])
   @@index([productId])
@@ -1382,6 +1384,9 @@ model RefundRequest {
   decidedAt       DateTime?
   bizProfile      BizProfile          @relation(fields: [bizProfileId], references: [id], onDelete: Cascade)
 
+  items           Json?
+  restock         Boolean             @default(true)
+
   @@index([bizProfileId, status, createdAt])
   @@index([saleId])
   @@index([requestedById])
@@ -1505,6 +1510,7 @@ enum StockReason {
   EXPIRED
   COUNT_CORRECTION
   RETURNED_TO_SUPPLIER
+  CUSTOMER_RETURN
   MANUAL_EDIT
   OTHER
 }

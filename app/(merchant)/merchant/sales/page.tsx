@@ -15,6 +15,8 @@ import { useBizProfile } from "@/lib/hooks/use-life-data";
 import { useSaleActions, useSalePayments, useSales } from "@/lib/hooks/use-merchant-ops";
 import type { Range, Sale } from "@/lib/hooks/use-merchant-ops";
 
+import { ReturnItems } from "@/components/merchant/return-items";
+
 type View = "all" | "review" | "unpaid";
 
 const RANGES: { value: Range; label: string }[] = [
@@ -36,6 +38,9 @@ function SaleDetails({ sale, currency, onClose }: { sale: Sale; currency: string
   const payments = useSalePayments(sale.id);
   const { reviewed, status } = useSaleActions();
   const [error, setError] = useState<string | null>(null);
+
+  const [returning, setReturning] = useState(false);
+  const canReturn = sale.status === "PAID" && sale.items.some((item) => item.quantity - (item.returned ?? 0) > 0);
 
   async function act(task: () => Promise<unknown>, closeAfter = true) {
     setError(null);
@@ -77,7 +82,7 @@ function SaleDetails({ sale, currency, onClose }: { sale: Sale; currency: string
           <div key={item.id} className="flex items-center justify-between gap-3 px-3 py-2 text-sm">
             <div className="min-w-0">
               <p className="truncate font-medium">{item.name}</p>
-              <p className="text-xs text-muted-foreground">{item.quantity} × {money(currency, item.unitPrice)}</p>
+              <p className="text-xs text-muted-foreground">{item.quantity} × {money(currency, item.unitPrice)}{item.returned ? ` · ${item.returned} returned` : ""}</p>
             </div>
             <span className="font-medium">{money(currency, item.lineTotal)}</span>
           </div>
@@ -87,6 +92,7 @@ function SaleDetails({ sale, currency, onClose }: { sale: Sale; currency: string
       <div className="space-y-1 text-sm">
         <div className="flex justify-between"><span className="text-muted-foreground">Subtotal</span><span>{money(currency, sale.subtotal)}</span></div>
         {sale.discount > 0 ? <div className="flex justify-between"><span className="text-muted-foreground">Discount</span><span>-{money(currency, sale.discount)}</span></div> : null}
+        {(sale.refundedTotal ?? 0) > 0 ? <div className="flex justify-between text-destructive"><span>Returned so far</span><span>-{money(currency, sale.refundedTotal ?? 0)}</span></div> : null}
         <div className="flex justify-between text-base font-bold"><span>Total</span><span>{money(currency, sale.total)}</span></div>
         <div className="flex justify-between"><span className="text-muted-foreground">Customer</span>
           {sale.customerId ? <Link className="text-primary hover:underline" href={`/merchant/customers/${sale.customerId}`}>{sale.customerName}</Link> : <span>Walk-in</span>}
@@ -120,11 +126,14 @@ function SaleDetails({ sale, currency, onClose }: { sale: Sale; currency: string
       {sale.status === "PENDING" ? <CollectForm saleId={sale.id} balance={sale.balance} currency={currency} onDone={onClose} /> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
+      {returning ? <ReturnItems sale={sale} currency={currency} onDone={onClose} /> : null}
+
       <div className="flex flex-wrap gap-2">
         {sale.needsReview ? (
           <Button variant="outline" size="sm" disabled={reviewed.isPending} onClick={() => act(() => reviewed.mutateAsync(sale.id))}>Mark as reviewed</Button>
         ) : null}
-        {sale.status === "PAID" || (sale.status === "PENDING" && sale.amountPaid === 0) ? (
+        {canReturn && !returning ? <Button variant="outline" size="sm" onClick={() => setReturning(true)}>Return items</Button> : null}
+        {(sale.status === "PAID" && !(sale.refundedTotal ?? 0)) || (sale.status === "PENDING" && sale.amountPaid === 0) ? (
           <Button variant="outline" size="sm" className="text-destructive" disabled={status.isPending} onClick={reverse}>
             {sale.status === "PENDING" ? "Cancel sale" : "Refund sale"}
           </Button>

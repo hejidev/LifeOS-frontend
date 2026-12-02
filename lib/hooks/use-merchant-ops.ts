@@ -12,6 +12,7 @@ export interface SaleItem {
   quantity: number;
   unitPrice: number;
   lineTotal: number;
+  returned?: number;
 }
 
 export interface Sale {
@@ -32,6 +33,7 @@ export interface Sale {
   soldOffline?: boolean;
   needsReview?: boolean;
   reviewNotes?: string;
+  refundedTotal?: number;
   paymentReference?: string;
   confirmation?: string;
   confirmedAt?: string;
