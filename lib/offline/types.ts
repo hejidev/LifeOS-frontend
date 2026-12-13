@@ -1,4 +1,4 @@
-export type PaymentMethod = "CASH" | "CARD" | "TRANSFER" | "MOBILE_MONEY";
+export type PaymentMethod = "CASH" | "CARD" | "TRANSFER" | "MOBILE_MONEY" | "STORE_CREDIT";
 
 export interface Product {
   id: string;

@@ -15,7 +15,7 @@ export const adjustStockSchema = z.object({
 
 export const collectPaymentSchema = z.object({
   body: z.object({
-    paymentMethod: z.enum(["CASH", "CARD", "TRANSFER", "MOBILE_MONEY"]),
+    paymentMethod: z.enum(["CASH", "CARD", "TRANSFER", "MOBILE_MONEY", "STORE_CREDIT"]),
     amount: z.number().finite().positive().max(1_000_000_000).optional(),
   }),
 });

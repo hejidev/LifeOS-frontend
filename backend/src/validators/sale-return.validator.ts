@@ -7,5 +7,10 @@ export const returnSchema = z.object({
     saleId: z.string().uuid(),
     items: returnLines,
     restock: z.boolean().default(true),
+    refundTo: z.enum(["ORIGINAL", "CREDIT"]).default("ORIGINAL"),
   }),
+});
+
+export const approveRefundSchema = z.object({
+  body: z.object({ refundTo: z.enum(["ORIGINAL", "CREDIT"]).default("ORIGINAL") }),
 });

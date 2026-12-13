@@ -94,7 +94,7 @@ export const createSaleSchema = z.object({
       )
       .min(1),
     discount: z.number().nonnegative().default(0),
-    paymentMethod: z.enum(["CASH", "CARD", "TRANSFER", "MOBILE_MONEY"]).default("CASH"),
+    paymentMethod: z.enum(["CASH", "CARD", "TRANSFER", "MOBILE_MONEY", "STORE_CREDIT"]).default("CASH"),
     status: z.enum(["PAID", "PENDING", "REFUNDED", "CANCELLED"]).default("PAID"),
     note: z.string().max(500).optional(),
     redeemPoints: z.number().int().nonnegative().optional(),

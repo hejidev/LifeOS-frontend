@@ -126,7 +126,7 @@ function SaleDetails({ sale, currency, onClose }: { sale: Sale; currency: string
       {sale.status === "PENDING" ? <CollectForm saleId={sale.id} balance={sale.balance} currency={currency} onDone={onClose} /> : null}
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
-      {returning ? <ReturnItems sale={sale} currency={currency} onDone={onClose} /> : null}
+      {returning ? <ReturnItems customerName={(sale as any).customerName} sale={sale} currency={currency} onDone={onClose} /> : null}
 
       <div className="flex flex-wrap gap-2">
         {sale.needsReview ? (

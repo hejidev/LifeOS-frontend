@@ -37,7 +37,7 @@ const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5000/api";
 const SESSION_KEY = "session";
 const ONLINE_ATTEMPT_TIMEOUT_MS = 8000;
 const DEFAULT_LOYALTY: LoyaltyConfig = { enabled: false, redemptionValue: 1, earnRate: 1 };
-const PAYMENT_METHODS: PaymentMethod[] = ["CASH", "CARD", "TRANSFER", "MOBILE_MONEY"];
+const PAYMENT_METHODS: PaymentMethod[] = ["CASH", "CARD", "TRANSFER", "MOBILE_MONEY", "STORE_CREDIT"];
 
 const QUICK_ACTIONS = [
   { action: "CUSTOMER_ADDED", label: "Helped a customer", icon: Users, color: "text-sky-500 bg-sky-500/10" },
@@ -955,10 +955,11 @@ export default function StaffShiftPage() {
                 }}
               >
                 {PAYMENT_METHODS.map((method) => <option key={method} value={method}>{method.replace("_", " ")}</option>)}
+                <option value="STORE_CREDIT">Store credit</option>
               </select>
             </div>
 
-            {paymentMethod !== "CASH" ? (
+            {paymentMethod !== "CASH" && paymentMethod !== "STORE_CREDIT" ? (
               <Input
                 className="mt-2 h-9 text-sm"
                 value={paymentReference}

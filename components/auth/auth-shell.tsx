@@ -42,30 +42,34 @@ function AnimatedGrid() {
   );
 }
 
-function FloatingParticles() {
-  const particles = Array.from({ length: 30 });
+function FloatingParticles({ count = 30 }: { count?: number }) {
+  const [particles, setParticles] = useState<
+    { id: number; x: number; y: number; opacity: number; lift: number; duration: number; delay: number }[]
+  >([]);
+
+  useEffect(() => {
+    setParticles(
+      Array.from({ length: count }, (_, id) => ({
+        id,
+        x: Math.random() * 100,
+        y: Math.random() * 100,
+        opacity: Math.random() * 0.5 + 0.2,
+        lift: Math.random() * -100 - 50,
+        duration: Math.random() * 10 + 10,
+        delay: Math.random() * 5,
+      }))
+    );
+  }, [count]);
 
   return (
-    <div className="absolute inset-0 overflow-hidden">
-      {particles.map((_, i) => (
+    <div className="absolute inset-0 overflow-hidden" aria-hidden>
+      {particles.map((particle) => (
         <motion.div
-          key={i}
+          key={particle.id}
           className="absolute h-1 w-1 rounded-full bg-primary"
-          initial={{
-            x: Math.random() * 100 + "%",
-            y: Math.random() * 100 + "%",
-            opacity: Math.random() * 0.5 + 0.2,
-          }}
-          animate={{
-            y: [null, Math.random() * -100 - 50],
-            opacity: [null, 0],
-          }}
-          transition={{
-            duration: Math.random() * 10 + 10,
-            repeat: Infinity,
-            ease: "linear",
-            delay: Math.random() * 5,
-          }}
+          initial={{ x: `${particle.x}%`, y: `${particle.y}%`, opacity: particle.opacity }}
+          animate={{ y: [`${particle.y}%`, particle.lift], opacity: [particle.opacity, 0] }}
+          transition={{ duration: particle.duration, repeat: Infinity, ease: "linear", delay: particle.delay }}
         />
       ))}
     </div>
@@ -96,29 +100,21 @@ function RotatingRings() {
 }
 
 function DataStreams() {
-  const lines = Array.from({ length: 8 });
+  const [durations, setDurations] = useState<number[]>([]);
+
+  useEffect(() => {
+    setDurations(Array.from({ length: 8 }, () => 3 + Math.random() * 2));
+  }, []);
 
   return (
     <div className="absolute inset-0 overflow-hidden">
-      {lines.map((_, i) => (
+      {durations.map((duration, i) => (
         <motion.div
           key={i}
           className="absolute h-px w-50 bg-linear-to-r from-transparent via-primary/30 to-transparent"
-          initial={{
-            x: -200,
-            y: `${10 + i * 12}%`,
-            opacity: 0,
-          }}
-          animate={{
-            x: "100%",
-            opacity: [0, 1, 1, 0],
-          }}
-          transition={{
-            duration: 3 + Math.random() * 2,
-            repeat: Infinity,
-            delay: i * 0.3,
-            ease: "easeInOut",
-          }}
+          initial={{ x: -200, y: `${10 + i * 12}%`, opacity: 0 }}
+          animate={{ x: "100%", opacity: [0, 1, 1, 0] }}
+          transition={{ duration, repeat: Infinity, delay: i * 0.3, ease: "easeInOut" }}
         />
       ))}
     </div>
@@ -166,34 +162,20 @@ function TerminalOutput() {
 }
 
 function AnimatedStats() {
-  const [stats, setStats] = useState({ users: 12847, sessions: 3421, uptime: 99.99 });
-
-  useEffect(() => {
-    const interval = setInterval(() => {
-      setStats((prev) => ({
-        users: prev.users + Math.floor(Math.random() * 10) - 3,
-        sessions: prev.sessions + Math.floor(Math.random() * 20) - 8,
-        uptime: Math.min(99.99, Math.max(99.9, prev.uptime + (Math.random() * 0.02 - 0.01))),
-      }));
-    }, 2000);
-
-    return () => clearInterval(interval);
-  }, []);
+  const items = [
+    { label: "ENCRYPTION", value: "AES-256" },
+    { label: "SESSIONS", value: "Protected" },
+    { label: "BACKUPS", value: "Daily" },
+  ];
 
   return (
     <div className="grid grid-cols-3 gap-2 font-mono text-[10px]">
-      <div className="text-center">
-        <div className="text-white/40">USERS</div>
-        <div className="text-primary text-sm">{stats.users.toLocaleString()}</div>
-      </div>
-      <div className="text-center border-l border-white/10">
-        <div className="text-white/40">SESSIONS</div>
-        <div className="text-primary text-sm">{stats.sessions.toLocaleString()}</div>
-      </div>
-      <div className="text-center border-l border-white/10">
-        <div className="text-white/40">UPTIME</div>
-        <div className="text-primary text-sm">{stats.uptime}%</div>
-      </div>
+      {items.map((item, index) => (
+        <div key={item.label} className={`text-center ${index > 0 ? "border-l border-white/10" : ""}`}>
+          <div className="text-white/40">{item.label}</div>
+          <div className="text-sm text-primary">{item.value}</div>
+        </div>
+      ))}
     </div>
   );
 }
@@ -382,7 +364,7 @@ export function AuthShell({ prompt, headline, modules, children, variant = "defa
           </div>
 
           <p className="font-mono text-[10px] text-white/30 text-center">
-            © {new Date().getFullYear()} lifeos — all systems operational
+            {/* © {new Date().getFullYear()} lifeos — all systems operational */} © lifeos — all systems operational
           </p>
         </motion.div>
       </div>

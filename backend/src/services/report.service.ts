@@ -23,7 +23,7 @@ function tally<T>(rows: T[], keyOf: (row: T) => string, totalOf: (row: T) => num
 }
 
 export async function getDailyReport(userId: string, params: { date: string; offsetMinutes: number; storeId?: string }) {
-  const profile = await prisma.bizProfile.findUnique({ where: { userId }, select: { businessName: true, currency: true } });
+  const profile = await prisma.bizProfile.findUnique({ where: { userId }, select: { id: true, businessName: true, currency: true } });
   if (!profile) throw new AppError("Merchant profile not found", 404);
 
   const storeId = params.storeId ? await storeService.resolveStoreId(userId, params.storeId) : undefined;
@@ -34,6 +34,13 @@ export async function getDailyReport(userId: string, params: { date: string; off
     prisma.bizSale.findMany({ where: { userId, createdAt: { gte: start, lt: end }, ...storeFilter }, include: { items: true } }),
     prisma.bizExpense.findMany({ where: { userId, date: { gte: start, lt: end }, ...storeFilter } }),
   ]);
+
+  const [creditRows, creditTotal] = await Promise.all([
+    prisma.creditEntry.findMany({ where: { bizProfileId: profile.id, createdAt: { gte: start, lt: end }, ...storeFilter }, select: { kind: true, amount: true } }),
+    prisma.bizCustomer.aggregate({ where: { userId }, _sum: { creditBalance: true } }),
+  ]);
+  const creditIssued = creditRows.filter((row) => row.kind === "ISSUE").reduce((sum, row) => sum + num(row.amount), 0);
+  const creditSpent = creditRows.filter((row) => row.kind === "SPEND").reduce((sum, row) => sum - num(row.amount), 0);
 
   const paid = sales.filter((sale) => sale.status === "PAID");
   const refunded = sales.filter((sale) => sale.status === "REFUNDED");
@@ -90,6 +97,9 @@ export async function getDailyReport(userId: string, params: { date: string; off
       expenses: expenseTotal,
       expenseCount: expenses.length,
       net: revenue - expenseTotal,
+      creditIssued,
+      creditSpent,
+      creditOutstanding: num(creditTotal._sum.creditBalance),
       needsReview: sales.filter((sale) => sale.needsReview).length,
       creditCount: sales.filter((sale) => sale.status === "PENDING").length,
       creditTotal: sales.filter((sale) => sale.status === "PENDING").reduce((sum, sale) => sum + num(sale.total), 0),

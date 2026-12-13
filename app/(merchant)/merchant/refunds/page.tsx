@@ -26,17 +26,20 @@ export default function RefundsPage() {
   const [target, setTarget] = useState<RefundRequestRow | null>(null);
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [approving, setApproving] = useState<RefundRequestRow | null>(null);
 
   const rows = (requests.data ?? []).filter((row) => (tab === "pending" ? row.status === "PENDING" : row.status !== "PENDING"));
   const pendingCount = (requests.data ?? []).filter((row) => row.status === "PENDING").length;
 
-  async function onApprove(row: RefundRequestRow) {
-    if (!window.confirm(`Refund ${row.receiptNumber} (${money(currency, row.amount)})? The stock goes back on the shelf and loyalty points are reversed.`)) return;
+  async function onApprove(refundTo: "ORIGINAL" | "CREDIT") {
+    if (!approving) return;
     setError(null);
     try {
-      await approve.mutateAsync(row.id);
+      await approve.mutateAsync({ id: approving.id, refundTo });
+      setApproving(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't approve this refund.");
+      setApproving(null);
     }
   }
 
@@ -95,7 +98,7 @@ export default function RefundsPage() {
                   <span className="text-base font-bold tabular-nums">{money(currency, row.amount)}</span>
                   {row.status === "PENDING" ? (
                     <div className="flex gap-2">
-                      <Button size="sm" disabled={approve.isPending} onClick={() => onApprove(row)}>Approve refund</Button>
+                      <Button size="sm" disabled={approve.isPending} onClick={() => setApproving(row)}>Approve refund</Button>
                       <Button size="sm" variant="outline" onClick={() => { setTarget(row); setNote(""); setError(null); }}>Decline</Button>
                     </div>
                   ) : null}
@@ -117,6 +120,17 @@ export default function RefundsPage() {
               <Button type="submit" variant="destructive" disabled={decline.isPending}>Decline</Button>
             </div>
           </form>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!approving} onOpenChange={(open) => !open && setApproving(null)}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader><DialogTitle>Refund {approving?.receiptNumber}</DialogTitle></DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">{approving ? money(currency, approving.amount) : ""} for {approving?.requestedByName}'s request. How should it be paid back?</p>
+            <Button className="w-full" disabled={approve.isPending} onClick={() => onApprove("ORIGINAL")}>Back to the original payment</Button>
+            <Button className="w-full" variant="outline" disabled={approve.isPending} onClick={() => onApprove("CREDIT")}>Store credit (sale needs a customer)</Button>
+          </div>
         </DialogContent>
       </Dialog>
     </div>

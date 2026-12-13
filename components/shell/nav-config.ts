@@ -1,27 +1,28 @@
 import {
-  LayoutDashboard,
-  CheckSquare,
-  FileText,
-  Sparkles,
-  Wallet,
-  Heart,
-  GraduationCap,
+  Bell,
   Briefcase,
+  Calendar,
+  CheckSquare,
+  CreditCard,
+  FileText,
+  FileType,
+  Flag,
   FolderLock,
+  Globe,
+  GraduationCap,
+  Heart,
+  Image as ImageIcon,
   KeyRound,
+  LayoutDashboard,
+  LifeBuoy,
+  PenTool,
+  Settings,
+  Shield,
+  Sparkles,
   Target,
   Users,
-  PenTool,
-  Image,
-  FileType,
-  Globe,
-  Shield,
-  Settings,
+  Wallet,
   type LucideIcon,
-  BriefcaseBusiness,
-  Calendar,
-  Bell, CreditCard, Flag,
-  LifeBuoy
 } from "lucide-react";
 
 export interface NavItem {
@@ -65,11 +66,11 @@ export const mainNavGroups: NavGroup[] = [
   {
     label: "Tools",
     items: [
-      { title: "AI Writing", href: "/app/ai-writing", icon: PenTool, comingSoon: false },
-      { title: "AI Image Tools", href: "/app/ai-image-tools", icon: Image, comingSoon: false },
-      { title: "File Converter", href: "/app/file-converter", icon: FileType, comingSoon: false },
-      { title: "Global Utilities", href: "/app/utilities", icon: Globe, comingSoon: false },
-      { title: "Emergency Vault", href: "/app/emergency-vault", icon: Shield, comingSoon: false },
+      { title: "AI Writing", href: "/app/ai-writing", icon: PenTool },
+      { title: "AI Image Tools", href: "/app/ai-image-tools", icon: ImageIcon },
+      { title: "File Converter", href: "/app/file-converter", icon: FileType },
+      { title: "Global Utilities", href: "/app/utilities", icon: Globe },
+      { title: "Emergency Vault", href: "/app/emergency-vault", icon: Shield },
     ],
   },
 ];
@@ -80,4 +81,3 @@ export const bottomNavItems: NavItem[] = [
   { title: "Contact Support", href: "/app/contact", icon: LifeBuoy },
   { title: "Settings", href: "/app/settings", icon: Settings },
 ];
-

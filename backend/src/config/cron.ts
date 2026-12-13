@@ -4,6 +4,7 @@ import { cleanupExpiredImageTools } from "../services/ai-image.service";
 import { runHourlyReminders, runHousekeeping } from "../services/reminders.service";
 import { runOnce } from "../lib/run-once";
 import { logger } from "../lib/logger";
+import { runExpiryAlerts } from "../services/expiry.service";
 
 function guarded(name: string, ttlSeconds: number, job: () => Promise<unknown>, key: () => string = () => name) {
   return () => {
@@ -21,4 +22,12 @@ export function startCronJobs() {
   cron.schedule("5 * * * *", guarded("reminders", 3000, () => runHourlyReminders(), () => `reminders:${new Date().toISOString().slice(0, 13)}`), { timezone: "UTC" });
 
   cron.schedule("45 3 * * *", guarded("housekeeping", 7200, runHousekeeping), { timezone: "Africa/Lagos" });
+
+  cron.schedule("20 * * * *", async () => {
+    try {
+      await runExpiryAlerts();
+    } catch (err) {
+      console.error("[cron] expiry alerts failed", err);
+    }
+  });
 }

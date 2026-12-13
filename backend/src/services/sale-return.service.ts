@@ -1,5 +1,7 @@
 import { prisma } from "../config/prisma";
+import type { Prisma } from "@prisma/client";
 import { AppError } from "../lib/errors";
+import { applyCredit } from "./credit.service";
 
 const num = (value: unknown) => (value == null ? 0 : Number(value));
 const round = (value: number) => Math.round(value * 100) / 100;
@@ -57,9 +59,15 @@ function shareOf(points: number, refundedBefore: number, refundedAfter: number, 
   return Math.max(0, after - before);
 }
 
-export async function processReturn(userId: string, saleId: string, lines: ReturnLine[], options: { restock: boolean; actor: ReturnActor }) {
+export async function processReturn(
+  userId: string,
+  saleId: string,
+  lines: ReturnLine[],
+  options: { restock: boolean; refundTo?: "ORIGINAL" | "CREDIT"; actor: ReturnActor }
+) {
   const profile = await prisma.bizProfile.findUnique({ where: { userId }, select: { id: true } });
   if (!profile) throw new AppError("Merchant profile not found", 404);
+  const toCredit = options.refundTo === "CREDIT";
 
   return prisma.$transaction(
     async (tx) => {
@@ -69,6 +77,7 @@ export async function processReturn(userId: string, saleId: string, lines: Retur
       if (!sale) throw new AppError("Sale not found", 404);
       if (sale.status === "PENDING") throw new AppError("This sale is unpaid. Collect the balance first, or cancel it.", 409);
       if (sale.status !== "PAID") throw new AppError(`This sale is already ${sale.status.toLowerCase()}.`, 409);
+      if (toCredit && !sale.customerId) throw new AppError("Store credit needs a customer on the sale. Refund to the original payment instead.", 400);
 
       const plan = computeReturn(sale, lines);
       const total = num(sale.total);
@@ -103,26 +112,36 @@ export async function processReturn(userId: string, saleId: string, lines: Retur
         }
       }
 
+      let creditBack = 0;
+
       if (plan.amount > 0) {
         const payments = await tx.salePayment.findMany({ where: { saleId } });
         const net = new Map<string, number>();
-        for (const payment of payments) net.set(payment.method, (net.get(payment.method) ?? 0) + num(payment.amount));
-        if (net.size === 0) net.set(sale.paymentMethod, total - before);
+        for (const payment of payments) net.set(payment.method, round((net.get(payment.method) ?? 0) + num(payment.amount)));
 
-        let left = plan.amount;
-        const methods = [...net].filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]);
+        const hasPositive = [...net.values()].some((value) => value > 0);
+        let skip = 0;
+        if (hasPositive) {
+          for (const value of net.values()) if (value < 0) skip += -value;
+        } else {
+          net.set(sale.paymentMethod, round(total - before));
+        }
+
+        const methods: [string, number][] = [];
+        for (const [method, value] of [...net].filter(([, amount]) => amount > 0).sort((a, b) => b[1] - a[1])) {
+          const usable = Math.max(0, round(value - skip));
+          skip = Math.max(0, round(skip - value));
+          if (usable > 0) methods.push([method, usable]);
+        }
         if (methods.length === 0) methods.push([sale.paymentMethod, plan.amount]);
 
-        for (const [method, available] of methods) {
-          if (left <= 0) break;
-          const take = round(Math.min(available, left));
-          if (take <= 0) continue;
-          await tx.salePayment.create({
+        const writeLine = (method: string, amount: number) =>
+          tx.salePayment.create({
             data: {
               bizProfileId: profile.id,
               storeId: sale.storeId,
               saleId,
-              amount: -take,
+              amount: -amount,
               method,
               kind: "REFUND",
               actorType: options.actor.type,
@@ -130,21 +149,34 @@ export async function processReturn(userId: string, saleId: string, lines: Retur
               actorName: options.actor.name,
             },
           });
+
+        let left = plan.amount;
+        for (const [method, available] of methods) {
+          if (left <= 0) break;
+          const take = round(Math.min(available, left));
+          if (take <= 0) continue;
+          const credit = toCredit || method === "STORE_CREDIT";
+          await writeLine(credit ? "STORE_CREDIT" : method, take);
+          if (credit) creditBack = round(creditBack + take);
           left = round(left - take);
         }
         if (left > 0) {
-          await tx.salePayment.create({
-            data: {
-              bizProfileId: profile.id,
-              storeId: sale.storeId,
-              saleId,
-              amount: -left,
-              method: methods[0][0],
-              kind: "REFUND",
-              actorType: options.actor.type,
-              actorId: options.actor.id,
-              actorName: options.actor.name,
-            },
+          const credit = toCredit || methods[0][0] === "STORE_CREDIT";
+          await writeLine(credit ? "STORE_CREDIT" : methods[0][0], left);
+          if (credit) creditBack = round(creditBack + left);
+        }
+
+        if (creditBack > 0) {
+          if (!sale.customerId) throw new AppError("This sale has no customer to credit.", 400);
+          await applyCredit(tx as Prisma.TransactionClient, {
+            userId,
+            customerId: sale.customerId,
+            storeId: sale.storeId,
+            kind: "ISSUE",
+            amount: creditBack,
+            saleId,
+            reason: `Refund on ${sale.receiptNumber}`,
+            actor: options.actor,
           });
         }
       }
@@ -160,12 +192,9 @@ export async function processReturn(userId: string, saleId: string, lines: Retur
         }
       }
 
-      await tx.bizSale.update({
-        where: { id: saleId },
-        data: { refundedTotal: after, ...(plan.completes ? { status: "REFUNDED" } : {}) },
-      });
+      await tx.bizSale.update({ where: { id: saleId }, data: { refundedTotal: after, ...(plan.completes ? { status: "REFUNDED" } : {}) } });
 
-      return { amount: plan.amount, completes: plan.completes, restocked: options.restock, receiptNumber: sale.receiptNumber };
+      return { amount: plan.amount, completes: plan.completes, restocked: options.restock, creditIssued: creditBack, receiptNumber: sale.receiptNumber };
     },
     { timeout: 30_000, maxWait: 10_000 }
   );

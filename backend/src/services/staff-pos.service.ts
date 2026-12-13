@@ -28,6 +28,7 @@ function toStaffCustomer(customer: any) {
     name: customer.name,
     phone: customer.phone ?? undefined,
     loyaltyPoints: customer.loyaltyPoints ?? 0,
+    creditBalance: num(customer.creditBalance)
   };
 }
 
@@ -67,6 +68,8 @@ export async function createSale(staffId: string, bizProfileId: string, storeId:
     ...saleData
   } = data;
   const isOffline = offline === true;
+
+  if (saleData.paymentMethod === "STORE_CREDIT" && isOffline) throw new AppError("Store credit needs a connection.", 409);
 
   if (saleData.status && saleData.status !== "PAID") throw new AppError("Only the owner can record sales on credit.", 403);
 
@@ -111,7 +114,7 @@ export async function createSale(staffId: string, bizProfileId: string, storeId:
 
   const method: string = saleData.paymentMethod ?? "CASH";
   const reference = typeof saleData.paymentReference === "string" ? saleData.paymentReference.trim() : "";
-  if (method !== "CASH" && !reference) {
+  if (method !== "CASH" && method !== "STORE_CREDIT" && !reference) {
     if (!isOffline && process.env.REQUIRE_PAYMENT_REFERENCE === "true") {
       throw new AppError("Enter the payment reference (sender name, last 4 digits or transaction ID).", 400);
     }
@@ -192,4 +195,8 @@ export async function createSale(staffId: string, bizProfileId: string, storeId:
   }
 
   return sale;
+}
+
+function num(creditBalance: any) {
+  throw new Error("Function not implemented.");
 }

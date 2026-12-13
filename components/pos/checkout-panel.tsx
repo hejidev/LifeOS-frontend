@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
-import { AlertTriangle, ArrowLeftRight, Banknote, ChevronRight, Clock, CreditCard, Loader2, Minus, Pause, Pencil, Plus, ShoppingCart, Smartphone, Trash2, Users, X, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Banknote, ChevronRight, Clock, Wallet, CreditCard, Loader2, Minus, Pause, Pencil, Plus, ShoppingCart, Smartphone, Trash2, Users, X, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { money } from "@/components/merchant/ops-ui";
@@ -15,10 +15,11 @@ export const METHOD_OPTIONS: { value: Method; label: string; icon: LucideIcon }[
   { value: "CARD", label: "Card", icon: CreditCard },
   { value: "TRANSFER", label: "Transfer", icon: ArrowLeftRight },
   { value: "MOBILE_MONEY", label: "Mobile", icon: Smartphone },
+  { value: "STORE_CREDIT", label: "Credit", icon: Wallet },
   { value: "LATER", label: "Pay later", icon: Clock },
 ];
 
-const DEPOSIT_OPTIONS = METHOD_OPTIONS.filter((item) => item.value !== "LATER");
+const DEPOSIT_OPTIONS = METHOD_OPTIONS.filter((item) => item.value !== "LATER" && item.value !== "STORE_CREDIT");
 const field = "border-white/10 bg-white/[0.05] text-white placeholder:text-white/30 focus-visible:ring-emerald-400/40";
 
 export interface Totals {
@@ -223,7 +224,7 @@ export function CheckoutPanel(props: Props) {
 
             <div className="space-y-2">
               <p className="text-xs font-medium text-white/40">Payment</p>
-              <div className="grid grid-cols-5 gap-1.5">
+              <div className="grid grid-cols-6 gap-1.5">
                 {METHOD_OPTIONS.map((item) => (
                   <button
                     key={item.value}
@@ -270,6 +271,19 @@ export function CheckoutPanel(props: Props) {
                     </div>
                   ) : null}
                   {depositNumber > 0 && depositNumber < totals.total ? <p className="text-xs text-white/60">{money(currency, totals.total - depositNumber)} will still be owed.</p> : null}
+                </div>
+              ) : null}
+
+              {method === "STORE_CREDIT" ? (
+                <div className="space-y-1 rounded-xl border border-violet-400/20 bg-violet-400/5 p-3 text-xs">
+                  {customer ? (
+                    <>
+                      <div className="flex justify-between"><span className="text-white/60">Credit available</span><span className="font-mono">{money(currency, customer.creditBalance ?? 0)}</span></div>
+                      <div className="flex justify-between"><span className="text-white/60">Left after this sale</span><span className="font-mono">{money(currency, Math.max(0, (customer.creditBalance ?? 0) - totals.total))}</span></div>
+                    </>
+                  ) : (
+                    <p className="text-violet-200/90">Choose a customer to pay from their store credit.</p>
+                  )}
                 </div>
               ) : null}
             </div>

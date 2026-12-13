@@ -30,7 +30,7 @@ export function useRefundRequests() {
 
 export function useApproveRefund() {
   const refresh = useRefreshOps();
-  return useMutation({ mutationFn: (id: string) => api.post(`/refund-requests/${id}/approve`), onSuccess: refresh });
+  return useMutation({ mutationFn: ({ id, refundTo }: { id: string; refundTo: "ORIGINAL" | "CREDIT" }) => api.post(`/refund-requests/${id}/approve`, { refundTo }), onSuccess: refresh });
 }
 
 export function useDeclineRefund() {

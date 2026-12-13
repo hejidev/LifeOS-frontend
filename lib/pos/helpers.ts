@@ -1,4 +1,4 @@
-export type Method = "CASH" | "CARD" | "TRANSFER" | "MOBILE_MONEY" | "LATER";
+export type Method = "CASH" | "CARD" | "TRANSFER" | "MOBILE_MONEY" | "STORE_CREDIT" | "LATER";
 export type DiscountMode = "amount" | "percent";
 
 export interface Product {
@@ -20,6 +20,7 @@ export interface Customer {
   email?: string;
   loyaltyPoints?: number;
   balance?: number;
+  creditBalance?: number;
 }
 
 export interface Line {
@@ -60,6 +61,7 @@ export const METHOD_NAMES: Record<string, string> = {
   CARD: "Card",
   TRANSFER: "Transfer",
   MOBILE_MONEY: "Mobile money",
+  STORE_CREDIT: "Store credit",
   LATER: "Pay later",
 };
 

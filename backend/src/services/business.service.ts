@@ -4,7 +4,10 @@ import { AppError } from "../lib/errors";
 import { cloudinary } from "../config/cloudinary";
 import * as storeService from "./store.service";
 import { createNotification } from "./notification.service";
+import { returnSaleToCredit } from "./credit.service";
 import { toCSV } from "../lib/csv";
+
+import { spendOnSaleTx } from "./credit.service";
 
 const num = (d: Prisma.Decimal | number | null | undefined) =>
   d == null ? 0 : Number(d);
@@ -44,12 +47,13 @@ function serializeCustomer(c: any, totalSpent = 0, orderCount = 0, lastOrderAt: 
     orderCount,
     balance,
     loyaltyPoints: c.loyaltyPoints ?? 0,
+    creditBalance: num(c.creditBalance),
     lastOrderAt: lastOrderAt ?? undefined,
     createdAt: c.createdAt.toISOString(),
   };
 }
 
-function serializeSale(s: any) {
+function serializeSale(s: any) {  
   return {
     id: s.id,
     receiptNumber: s.receiptNumber,
@@ -367,6 +371,12 @@ export async function createSale(
   if (status === "PENDING" && !data.customerId) throw new AppError("Choose a customer for a pay-later sale.", 400);
   const offline = data.offline === true;
 
+  if ((data.paymentMethod ?? "CASH") === "STORE_CREDIT") {
+    if (!data.customerId) throw new AppError("Choose a customer to pay with store credit.", 400);
+    if (status !== "PAID") throw new AppError("Store credit pays a sale in full. It can't be used on a credit sale.", 400);
+    if (offline) throw new AppError("Store credit can't be used offline.", 409);
+  }
+
   const subtotal = data.items.reduce((sum, it) => sum + it.quantity * it.unitPrice, 0);
   const manualDiscount = data.discount ?? 0;
   let pointsToRedeem = 0;
@@ -455,7 +465,7 @@ export async function createSale(
         createdAt: offline && data.soldAt ? data.soldAt : undefined,
         soldOffline: offline,
         paymentReference: data.paymentReference || undefined,
-        confirmation: data.requiresConfirmation && status === "PAID" && (data.paymentMethod ?? "CASH") !== "CASH" ? "AWAITING" : "NOT_REQUIRED",
+        confirmation: data.requiresConfirmation && status === "PAID" && !["CASH", "STORE_CREDIT"].includes(data.paymentMethod ?? "CASH") ? "AWAITING" : "NOT_REQUIRED",
         needsReview: issues.length > 0,
         reviewNotes: issues.length > 0 ? issues.join("\n") : undefined,
         items: {
@@ -470,6 +480,18 @@ export async function createSale(
       },
       include: { items: true, customer: true, store: true },
     });
+
+    if (created.paymentMethod === "STORE_CREDIT" && created.customerId) {
+      await spendOnSaleTx(tx as Prisma.TransactionClient, {
+        userId,
+        customerId: created.customerId,
+        storeId: created.storeId,
+        saleId: created.id,
+        receipt: created.receiptNumber,
+        amount: num(created.total),
+        staffId: data.staffId,
+      });
+    }
 
     if (customer && status === "PAID") {
       const netChange = pointsEarned - pointsToRedeem;
@@ -494,7 +516,6 @@ export async function createSale(
         },
       });
     }
-
     return created;
   });
 
@@ -630,6 +651,16 @@ export async function updateSaleStatus(userId: string, id: string, status: strin
     });
   }
 
+  if (RESTORING.has(status) && existing.status === "PAID" && existing.paymentMethod === "STORE_CREDIT" && existing.customerId) {
+    await returnSaleToCredit(userId, {
+      saleId: id,
+      customerId: existing.customerId,
+      storeId: existing.storeId,
+      amount: num(existing.total) - num(existing.refundedTotal),
+      receipt: existing.receiptNumber,
+    });
+  }
+
   return serializeSale(sale);
 }
 
@@ -680,6 +711,7 @@ export async function collectPayment(
         actorType: input.actor.type,
         actorId: input.actor.id,
         actorName: input.actor.name,
+        // confirmation: data.requiresConfirmation && status === "PAID" && !["CASH", "STORE_CREDIT"].includes(data.paymentMethod ?? "CASH") ? "AWAITING" : "NOT_REQUIRED",
       },
     });
 
@@ -973,6 +1005,7 @@ export async function markSaleReviewed(userId: string, saleId: string) {
     data: { needsReview: false },
     include: { items: true, customer: true, store: true },
   });
+  
   return serializeSale(sale);
 }
 

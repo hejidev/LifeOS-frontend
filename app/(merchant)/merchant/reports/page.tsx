@@ -11,7 +11,7 @@ import { Empty, HourBars, PageHeader, Tile, money, paymentLabel } from "@/compon
 import { dateKey, useDailyReport } from "@/lib/hooks/use-merchant-ops";
 import { cn } from "@/lib/utils";
 
-const MIX: Record<string, string> = { CASH: "bg-emerald-500", CARD: "bg-primary", TRANSFER: "bg-sky-500", MOBILE_MONEY: "bg-orange-400" };
+const MIX: Record<string, string> = { CASH: "bg-emerald-500", CARD: "bg-primary", TRANSFER: "bg-sky-500", MOBILE_MONEY: "bg-orange-400", STORE_CREDIT: "bg-violet-500" };
 
 export default function DailyReportPage() {
   const [date, setDate] = useState(dateKey(new Date()));

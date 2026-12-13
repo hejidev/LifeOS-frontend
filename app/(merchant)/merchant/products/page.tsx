@@ -1,468 +1,267 @@
 "use client";
 
-import { useState } from "react";
-import { motion, AnimatePresence } from "framer-motion";
-import { Archive, ArrowUpDown, Package, Plus, Trash2, Pencil, Search, AlertTriangle, RotateCcw, X, DollarSign, Box, Camera, ImageIcon, Loader2, Upload, Download } from "lucide-react";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { useEffect, useMemo, useState } from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import { AlertTriangle, Camera, Clock, Download, LayoutGrid, List, Package, PackageX, Plus, Search, Upload, Wallet, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
-import { Badge } from "@/components/ui/badge";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { useBusinessProducts, useCreateProduct, useUpdateProduct, useDeleteProduct, useLookupProductByBarcode, useUploadProductImage, useExportProducts, useBusinessProfile } from "@/lib/hooks/use-life-data";
-import { cn } from "@/lib/utils";
-import { CameraBarcodeScanner } from "@/components/merchant/camera-barcode-scanner";
+import { Skeleton } from "@/components/ui/skeleton";
 import { BulkProductImport } from "@/components/merchant/bulk-product-import";
-import { StockAdjustDialog, StockHistoryList } from "@/components/merchant/stock-adjust-dialog";
+import { CameraBarcodeScanner } from "@/components/merchant/camera-barcode-scanner";
+import { StockAdjustDialog } from "@/components/merchant/stock-adjust-dialog";
+import { ProductCard, ProductRow } from "@/components/merchant/products/product-card";
+import type { ExpiryInfo } from "@/components/merchant/products/product-card";
+import { ProductDialog } from "@/components/merchant/products/product-dialog";
+import { useBusinessProducts, useBusinessProfile, useDeleteProduct, useExportProducts, useLookupProductByBarcode } from "@/lib/hooks/use-life-data";
+import { useExpiry } from "@/lib/hooks/use-inventory";
+import { usePersisted } from "@/lib/pos/hooks";
+import { cn } from "@/lib/utils";
 
-const container = { hidden: { opacity: 0 }, show: { opacity: 1, transition: { staggerChildren: 0.06 } } };
-const item = { hidden: { opacity: 0, y: 12 }, show: { opacity: 1, y: 0 } };
-const emptyForm = {
-  name: "",
-  sku: "",
-  barcode: "",
-  category: "",
-  price: "",
-  cost: "",
-  stock: "0",
-  lowStockAt: "3",
-  imageUrl: ""
-};
+type Filter = "all" | "low" | "out" | "expiring" | "expired";
+type Sort = "name" | "price" | "stock" | "expiry";
+interface Prefs {
+  view: "grid" | "table";
+  sort: Sort;
+}
+
+const FILTERS: { key: Filter; label: string }[] = [
+  { key: "all", label: "All" },
+  { key: "low", label: "Low stock" },
+  { key: "out", label: "Out of stock" },
+  { key: "expiring", label: "Expiring" },
+  { key: "expired", label: "Expired" },
+];
+
+function Stat({ icon: Icon, label, value, hint, tone, onClick }: { icon: typeof Package; label: string; value: string; hint?: string; tone?: "danger" | "warning" | "primary"; onClick?: () => void }) {
+  return (
+    <button type="button" onClick={onClick} disabled={!onClick} className={cn("flex items-center gap-3 rounded-2xl border bg-card p-4 text-left transition-colors", onClick && "hover:border-primary/40")}>
+      <span className={cn("flex h-10 w-10 shrink-0 items-center justify-center rounded-xl", tone === "danger" ? "bg-red-500/10 text-red-500" : tone === "warning" ? "bg-amber-500/10 text-amber-500" : "bg-primary/10 text-primary")}><Icon className="h-5 w-5" /></span>
+      <span className="min-w-0">
+        <span className="block text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
+        <span className="block truncate text-xl font-bold tabular-nums">{value}</span>
+        {hint ? <span className="block truncate text-[11px] text-muted-foreground">{hint}</span> : null}
+      </span>
+    </button>
+  );
+}
 
 export default function ProductsPage() {
-  const { data: products = [] } = useBusinessProducts();
-  const createProduct = useCreateProduct();
-  const updateProduct = useUpdateProduct();
+  const { data: products = [], isLoading } = useBusinessProducts();
+  const { data: profile } = useBusinessProfile();
+  const expiry = useExpiry();
   const deleteProduct = useDeleteProduct();
   const lookupBarcode = useLookupProductByBarcode();
-  const uploadImage = useUploadProductImage();
   const exportProducts = useExportProducts();
+  const currency: string = (profile as any)?.currency ?? "NGN";
 
-  const [open, setOpen] = useState(false);
-  const [editingId, setEditingId] = useState<string | null>(null);
-  const [form, setForm] = useState(emptyForm);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [uploadingImage, setUploadingImage] = useState(false);
-
-  const [bulkImportOpen, setBulkImportOpen] = useState(false);
-
-  const { data: profile } = useBusinessProfile();
+  const [prefs, setPrefs] = usePersisted<Prefs>("lifeos:products:prefs", { view: "grid", sort: "name" });
+  const [filter, setFilter] = useState<Filter>("all");
+  const [category, setCategory] = useState("all");
+  const [query, setQuery] = useState("");
+  const [dialog, setDialog] = useState<{ key: number; product: any | null; barcode?: string } | null>(null);
   const [adjustTarget, setAdjustTarget] = useState<{ id: string; name: string; stock: number } | null>(null);
-  const editingProduct = editingId ? (products as any[]).find((p) => p.id === editingId) ?? null : null;
+  const [importOpen, setImportOpen] = useState(false);
+  const [scanOpen, setScanOpen] = useState(false);
+  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
 
-  const [scanFeedback, setScanFeedback] = useState<{
-    type: "success" | "error";
-    message: string;
-  } | null>(null);
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("filter") === "expiring") setFilter("expiring");
+  }, []);
 
-  const [cameraScannerOpen, setCameraScannerOpen] = useState(false);
-  const [scanMode, setScanMode] = useState<"lookup" | "assign">("lookup");
-
-  function openCreate() { setEditingId(null); setForm(emptyForm); setOpen(true); }
-  function openEdit(p: any) {
-    setEditingId(p.id);
-    setForm({
-      name: p.name,
-      sku: p.sku ?? "",
-      barcode: p.barcode ?? "",
-      category: p.category ?? "",
-      price: String(p.price),
-      cost: p.cost ? String(p.cost) : "",
-      stock: String(p.stock),
-      lowStockAt: String(p.lowStockAt),
-      imageUrl: p.imageUrl ?? ""
-    });
-    setOpen(true);
+  function flash(ok: boolean, text: string) {
+    setToast({ ok, text });
+    setTimeout(() => setToast(null), 2400);
   }
 
-  function handleImageSelect(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    setUploadingImage(true);
-    uploadImage.mutate(file, {
-      onSuccess: (data: any) => {
-        setForm((f) => ({ ...f, imageUrl: data.url }));
-        setUploadingImage(false);
-      },
-      onError: () => setUploadingImage(false),
-    });
-  }
+  const list = products as any[];
+  const expiryMap = useMemo(() => {
+    const map = new Map<string, ExpiryInfo>();
+    for (const row of expiry.data?.batches ?? []) {
+      const current = map.get(row.productId);
+      if (!current || row.daysLeft < current.days) map.set(row.productId, { days: row.daysLeft, units: row.remaining });
+      else if (row.daysLeft === current.days) current.units += row.remaining;
+    }
+    return map;
+  }, [expiry.data]);
 
-  function handleSubmit(e: React.FormEvent) {
-    e.preventDefault();
-    const payload = {
-      name: form.name,
-      sku: form.sku || undefined,
-      barcode: form.barcode || undefined,
-      category: form.category || undefined,
-      price: parseFloat(form.price),
-      cost: form.cost ? parseFloat(form.cost) : undefined,
-      lowStockAt: parseInt(form.lowStockAt) || 3,
-      imageUrl: form.imageUrl || undefined,
+  const categories = useMemo(() => [...new Set(list.map((product) => product.category).filter(Boolean) as string[])].sort(), [list]);
+
+  const stats = useMemo(() => {
+    let cost = 0;
+    let retail = 0;
+    let low = 0;
+    let out = 0;
+    for (const product of list) {
+      retail += product.stock * product.price;
+      if (product.cost) cost += product.stock * product.cost;
+      if (product.stock <= 0) out += 1;
+      else if (product.stock <= product.lowStockAt) low += 1;
+    }
+    return { cost, retail, low, out };
+  }, [list]);
+
+  const summary = expiry.data?.summary;
+  const shown = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const rows = list.filter((product) => {
+      const info = expiryMap.get(product.id);
+      if (filter === "low" && !(product.stock > 0 && product.stock <= product.lowStockAt)) return false;
+      if (filter === "out" && product.stock > 0) return false;
+      if (filter === "expiring" && !(info && info.days <= 60)) return false;
+      if (filter === "expired" && !(info && info.days < 0)) return false;
+      if (category !== "all" && product.category !== category) return false;
+      return !needle || [product.name, product.category, product.sku, product.barcode].some((value) => (value ?? "").toLowerCase().includes(needle));
+    });
+    const by: Record<Sort, (a: any, b: any) => number> = {
+      name: (a, b) => a.name.localeCompare(b.name),
+      price: (a, b) => b.price - a.price,
+      stock: (a, b) => a.stock - b.stock,
+      expiry: (a, b) => (expiryMap.get(a.id)?.days ?? 9999) - (expiryMap.get(b.id)?.days ?? 9999),
     };
-    const onError = (err: any) => alert(err.message ?? "Couldn't save this product");
+    return rows.sort(by[prefs.sort]);
+  }, [list, expiryMap, filter, category, query, prefs.sort]);
 
-    if (editingId) {
-      updateProduct.mutate({ id: editingId, data: payload }, { onSuccess: () => setOpen(false), onError });
-    } else {
-      createProduct.mutate({ ...payload, stock: parseInt(form.stock) || 0 }, { onSuccess: () => setOpen(false), onError });
+  function archive(product: any) {
+    if (window.confirm(`Archive "${product.name}"? It leaves your catalog and its barcode is freed. Past sales keep their records.`)) {
+      deleteProduct.mutate(product.id, { onError: (err: any) => flash(false, err.message ?? "Couldn't archive this product") });
     }
   }
 
-  function openScanLookup() {
-    setScanMode("lookup");
-    setCameraScannerOpen(true);
-  }
-
-  function openScanAssign() {
-    setScanMode("assign");
-    setCameraScannerOpen(true);
-  }
-
-  function handleCameraDetect(code: string) {
-    setCameraScannerOpen(false);
-
-    if (scanMode === "assign") {
-      setForm((f) => ({ ...f, barcode: code }));
-      setScanFeedback({ type: "success", message: `Barcode set to ${code}` });
-      setTimeout(() => setScanFeedback(null), 1800);
-      return;
-    }
-
+  function onScan(code: string) {
+    setScanOpen(false);
     lookupBarcode.mutate(code, {
       onSuccess: (data: any) => {
-        openEdit(data.product);
-        setScanFeedback({ type: "success", message: `Found: ${data.product.name}` });
-        setTimeout(() => setScanFeedback(null), 1800);
+        setDialog({ key: Date.now(), product: data.product });
+        flash(true, `Found ${data.product.name}`);
       },
       onError: () => {
-        setEditingId(null);
-        setForm({ ...emptyForm, barcode: code });
-        setOpen(true);
-        setScanFeedback({ type: "error", message: "No match — starting a new product with this barcode" });
-        setTimeout(() => setScanFeedback(null), 2500);
+        setDialog({ key: Date.now(), product: null, barcode: code });
+        flash(false, "No match. Starting a new product with this barcode.");
       },
     });
   }
 
-  const filteredProducts = searchQuery
-    ? (products as any[]).filter((p) => p.name.toLowerCase().includes(searchQuery.toLowerCase()) || (p.category && p.category.toLowerCase().includes(searchQuery.toLowerCase())))
-    : products;
-
-  const currency = (profile as any)?.currency ?? "NGN";
+  const urgent = (summary?.expired.batches ?? 0) + (summary?.d7.batches ?? 0);
+  const compactMoney = (value: number) => `${currency} ${Math.round(value).toLocaleString()}`;
 
   return (
-    <motion.div variants={container} initial="hidden" animate="show" className="space-y-6">
-      <motion.div variants={item} className="flex items-center justify-between flex-wrap gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="p-2 bg-linear-to-br from-primary/20 to-primary/5 rounded-lg border border-primary/20">
-            <Package className="h-5 w-5 text-primary" />
+    <div className="space-y-5">
+      <div className="relative overflow-hidden rounded-3xl border bg-gradient-to-br from-primary/15 via-violet-500/10 to-sky-500/10 p-6">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-primary text-primary-foreground shadow-lg"><Package className="h-6 w-6" /></div>
+            <div>
+              <h1 className="text-2xl font-bold tracking-tight sm:text-3xl">Products</h1>
+              <p className="text-sm text-muted-foreground">{list.length} product{list.length === 1 ? "" : "s"} · {compactMoney(stats.retail)} at selling price</p>
+            </div>
           </div>
-          <div>
-            <h1 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight">Products</h1>
-            <p className="text-muted-foreground text-xs sm:text-sm">Manage your inventory</p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="outline" size="sm" className="bg-background/60" onClick={() => setScanOpen(true)}><Camera className="mr-1.5 h-4 w-4" /> Scan</Button>
+            <Button variant="outline" size="sm" className="bg-background/60" onClick={() => setImportOpen(true)}><Upload className="mr-1.5 h-4 w-4" /> Import</Button>
+            <Button variant="outline" size="sm" className="bg-background/60" disabled={exportProducts.isPending} onClick={() => exportProducts.mutate(undefined, { onError: (err: any) => flash(false, err.message ?? "Export failed") })}><Download className="mr-1.5 h-4 w-4" /> {exportProducts.isPending ? "Exporting..." : "Export"}</Button>
+            <Button onClick={() => setDialog({ key: Date.now(), product: null })}><Plus className="mr-1.5 h-4 w-4" /> Add product</Button>
           </div>
         </div>
-        <div className="flex items-center gap-2">
+      </div>
 
-          <Button variant="outline" onClick={() => setBulkImportOpen(true)} className="gap-2 h-9 sm:h-10 text-sm">
-            <Upload className="h-4 w-4" /> Bulk Import
-          </Button>
-          <Button variant="outline" onClick={openScanLookup} className="gap-2 h-9 sm:h-10 text-sm">
-            <Camera className="h-4 w-4" /> Scan
-          </Button>
+      <div className="grid grid-cols-2 gap-3 lg:grid-cols-5">
+        <Stat icon={Wallet} label="Stock value" value={compactMoney(stats.cost)} hint={`${compactMoney(stats.retail)} if all sold`} />
+        <Stat icon={Package} label="Products" value={String(list.length)} hint={`${categories.length} categories`} />
+        <Stat icon={AlertTriangle} label="Low stock" value={String(stats.low)} tone={stats.low > 0 ? "warning" : undefined} onClick={() => setFilter("low")} />
+        <Stat icon={PackageX} label="Out of stock" value={String(stats.out)} tone={stats.out > 0 ? "danger" : undefined} onClick={() => setFilter("out")} />
+        <Stat icon={Clock} label="Expiring in 30 days" value={`${summary?.d30.units ?? 0} units`} hint={`${summary?.d30.batches ?? 0} batch${summary?.d30.batches === 1 ? "" : "es"}`} tone={(summary?.d30.batches ?? 0) > 0 ? "warning" : undefined} onClick={() => setFilter("expiring")} />
+      </div>
 
-          <Button
-            variant="outline"
-            onClick={() => exportProducts.mutate(undefined, { onError: (err: any) => alert(err.message ?? "Export failed") })}
-            disabled={exportProducts.isPending}
-            className="gap-2 h-9 sm:h-10 text-sm"
-          >
-            <Download className="h-4 w-4" /> {exportProducts.isPending ? "Exporting..." : "Export"}
-          </Button>
+      {urgent > 0 ? (
+        <button type="button" onClick={() => { setFilter("expiring"); setPrefs({ ...prefs, sort: "expiry" }); }} className="flex w-full items-center gap-3 rounded-2xl border border-red-500/30 bg-red-500/10 p-4 text-left">
+          <Clock className="h-5 w-5 shrink-0 text-red-500" />
+          <span className="flex-1 text-sm">
+            <span className="font-semibold">{summary!.expired.units > 0 ? `${summary!.expired.units} expired unit${summary!.expired.units === 1 ? "" : "s"}` : ""}{summary!.expired.units > 0 && summary!.d7.units > 0 ? " and " : ""}{summary!.d7.units > 0 ? `${summary!.d7.units} unit${summary!.d7.units === 1 ? "" : "s"} expiring within a week` : ""}</span>
+            . Review them before they're sold or wasted.
+          </span>
+          <span className="text-xs font-semibold text-red-600">Review</span>
+        </button>
+      ) : null}
 
-          <Button onClick={openCreate} className="gap-2 h-9 sm:h-10 text-sm">
-            <Plus className="h-4 w-4" /> Add Product
-          </Button>
+      <div className="space-y-3 rounded-2xl border bg-card p-4">
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="relative min-w-60 flex-1">
+            <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <Input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search name, category, SKU or barcode" className="h-10 pl-9 pr-9" />
+            {query ? <button type="button" aria-label="Clear" onClick={() => setQuery("")} className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground"><X className="h-4 w-4" /></button> : null}
+          </div>
+          <select value={prefs.sort} onChange={(event) => setPrefs({ ...prefs, sort: event.target.value as Sort })} className="h-10 rounded-lg border bg-background px-3 text-sm" aria-label="Sort products">
+            <option value="name">A to Z</option>
+            <option value="price">Price, high first</option>
+            <option value="stock">Lowest stock first</option>
+            <option value="expiry">Expiring soonest</option>
+          </select>
+          <div className="flex rounded-lg border p-0.5">
+            {([["grid", LayoutGrid], ["table", List]] as const).map(([view, Icon]) => (
+              <button key={view} type="button" aria-label={`${view} view`} onClick={() => setPrefs({ ...prefs, view })} className={cn("flex h-9 w-9 items-center justify-center rounded-md", prefs.view === view ? "bg-primary text-primary-foreground" : "text-muted-foreground")}><Icon className="h-4 w-4" /></button>
+            ))}
+          </div>
         </div>
-      </motion.div>
 
-      <motion.div variants={item}>
-        <Card className="hover:border-primary/20 transition-all duration-200 hover:shadow-lg">
-          <CardHeader className="pb-3 sm:pb-4">
-            <div className="flex items-center justify-between">
-              <CardTitle className="text-sm sm:text-base">Product Catalog</CardTitle>
-              {searchQuery && (
-                <Button size="sm" variant="ghost" onClick={() => setSearchQuery("")} className="h-7 sm:h-8 text-[10px] sm:text-xs">
-                  <X className="h-2.5 w-2.5 sm:h-3 sm:w-3 mr-1" /> Clear
-                </Button>
-              )}
-            </div>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="relative">
-              <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-              <Input
-                placeholder="Search products by name or category..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                className="pl-9 sm:pl-10 h-9 sm:h-10 text-sm"
-              />
-            </div>
+        <div className="flex gap-1.5 overflow-x-auto pb-1">
+          {FILTERS.map((item) => (
+            <button key={item.key} type="button" onClick={() => setFilter(item.key)} className={cn("shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors", filter === item.key ? "border-primary bg-primary text-primary-foreground" : "text-muted-foreground hover:bg-muted")}>{item.label}</button>
+          ))}
+          {categories.length > 0 ? <span className="mx-1 w-px shrink-0 bg-border" /> : null}
+          {categories.length > 0 ? (
+            <>
+              <button type="button" onClick={() => setCategory("all")} className={cn("shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium", category === "all" ? "border-primary/50 bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")}>All categories</button>
+              {categories.map((name) => <button key={name} type="button" onClick={() => setCategory(name)} className={cn("shrink-0 rounded-full border px-3.5 py-1.5 text-xs font-medium capitalize", category === name ? "border-primary/50 bg-primary/10 text-primary" : "text-muted-foreground hover:bg-muted")}>{name}</button>)}
+            </>
+          ) : null}
+        </div>
+      </div>
 
-            {!products || products.length === 0 ? (
-              <div className="text-center py-12">
-                <Package className="h-12 w-12 mx-auto text-muted-foreground/30 mb-3" />
-                <p className="text-sm text-muted-foreground">No products yet.</p>
-                <Button size="sm" variant="outline" className="mt-4" onClick={openCreate}>
-                  <Plus className="h-4 w-4 mr-2" /> Add your first product
-                </Button>
-              </div>
-            ) : filteredProducts.length === 0 ? (
-              <div className="text-center py-12">
-                <Search className="h-12 w-12 mx-auto text-muted-foreground/30 mb-3" />
-                <p className="text-sm text-muted-foreground">No products match "{searchQuery}"</p>
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
-                {(filteredProducts as any[]).map((p) => (
-                  <Card key={p.id} className="group hover:border-primary/40 hover:shadow-md transition-all duration-200">
-                    <CardContent className="p-3 sm:p-4 space-y-2 sm:space-y-3">
-                      <div className="flex items-start gap-3">
-                        <div className="h-12 w-12 sm:h-14 sm:w-14 rounded-lg border border-border bg-muted/30 flex items-center justify-center overflow-hidden shrink-0">
-                          {p.imageUrl ? (
-                            <img src={p.imageUrl} alt={p.name} className="h-full w-full object-cover" />
-                          ) : (
-                            <Package className="h-5 w-5 text-muted-foreground/30" />
-                          )}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="flex items-start justify-between gap-1">
-                            <p className="text-xs sm:text-sm font-semibold truncate">{p.name}</p>
-                            {p.stock <= p.lowStockAt && p.stock > 0 && (
-                              <Badge variant="warning" className="text-[9px] px-1.5 py-0 h-4 shrink-0">Low</Badge>
-                            )}
-                            {p.stock <= 0 && (
-                              <Badge variant="destructive" className="text-[9px] px-1.5 py-0 h-4 shrink-0">Out</Badge>
-                            )}
-                          </div>
-                          {p.category && (
-                            <p className="text-[9px] sm:text-xs text-muted-foreground capitalize mt-0.5">{p.category}</p>
-                          )}
-                          {p.sku && (
-                            <p className="text-[9px] sm:text-[10px] text-muted-foreground mt-0.5">SKU: {p.sku}</p>
-                          )}
-                        </div>
-                      </div>
-                      <div className="space-y-1.5 sm:space-y-2 mb-2 sm:mb-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] sm:text-xs text-muted-foreground">Price</span>
-                          <span className="text-xs sm:text-sm font-semibold">{currency} {p.price.toLocaleString()}</span>
-                        </div>
-                        <div className="flex items-center justify-between">
-                          <span className="text-[10px] sm:text-xs text-muted-foreground">Stock</span>
-                          <span className={cn("text-xs sm:text-sm font-medium", p.stock <= 0 ? "text-destructive" : p.stock <= p.lowStockAt ? "text-amber-600" : "")}>
-                            {p.stock}
-                          </span>
-                        </div>
-                        {p.cost && (
-                          <div className="flex items-center justify-between">
-                            <span className="text-[10px] sm:text-xs text-muted-foreground">Cost</span>
-                            <span className="text-xs sm:text-sm font-medium">{currency} {p.cost.toLocaleString()}</span>
-                          </div>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-2 pt-2 sm:pt-3 border-t border-border/50">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          className="flex-1 h-7 sm:h-8 text-[10px] sm:text-xs"
-                          onClick={() => openEdit(p)}
-                        >
-                          <Pencil className="h-2.5 w-2.5 sm:h-3 sm:w-3 mr-1" /> Edit
-                        </Button>
-                        <Button
-                          variant="ghost"
-                          size="icon"
-                          title="Archive product"
-                          className="h-7 w-7 sm:h-8 sm:w-8 text-destructive hover:text-destructive hover:bg-destructive/10"
-                          onClick={() => {
-                            if (confirm(`Archive "${p.name}"? It leaves your catalog and its barcode is freed. Past sales keep their records.`)) {
-                              deleteProduct.mutate(p.id, { onError: (err: any) => alert(err.message ?? "Couldn't archive this product") });
-                            }
-                          }}
-                        >
-                          <Archive className="h-3 w-3 sm:h-3.5 sm:w-3.5" />
-                        </Button>
-                      </div>
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            )}
-          </CardContent>
-        </Card>
-      </motion.div>
+      {isLoading ? (
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">{Array.from({ length: 8 }).map((_, index) => <Skeleton key={index} className="h-72 rounded-2xl" />)}</div>
+      ) : list.length === 0 ? (
+        <div className="rounded-2xl border border-dashed py-20 text-center">
+          <Package className="mx-auto mb-3 h-12 w-12 text-muted-foreground/30" />
+          <p className="font-medium">No products yet</p>
+          <p className="mb-4 text-sm text-muted-foreground">Add your first product, or import a spreadsheet.</p>
+          <Button onClick={() => setDialog({ key: Date.now(), product: null })}><Plus className="mr-1.5 h-4 w-4" /> Add your first product</Button>
+        </div>
+      ) : shown.length === 0 ? (
+        <div className="rounded-2xl border border-dashed py-16 text-center text-sm text-muted-foreground">
+          Nothing matches this view.
+          <button type="button" className="ml-2 font-medium text-primary" onClick={() => { setFilter("all"); setCategory("all"); setQuery(""); }}>Clear filters</button>
+        </div>
+      ) : prefs.view === "grid" ? (
+        <motion.div layout className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+          {shown.map((product) => (
+            <ProductCard key={product.id} product={product} currency={currency} expiry={expiryMap.get(product.id)} onEdit={() => setDialog({ key: Date.now(), product })} onAdjust={() => setAdjustTarget({ id: product.id, name: product.name, stock: product.stock })} onArchive={() => archive(product)} />
+          ))}
+        </motion.div>
+      ) : (
+        <div className="overflow-x-auto rounded-2xl border bg-card">
+          <table className="w-full min-w-[56rem] text-left">
+            <thead className="border-b bg-muted/40 text-xs text-muted-foreground">
+              <tr><th className="px-4 py-2.5 font-medium">Product</th><th className="px-4 py-2.5 font-medium">Category</th><th className="px-4 py-2.5 text-right font-medium">Price</th><th className="px-4 py-2.5 text-right font-medium">Margin</th><th className="px-4 py-2.5 text-right font-medium">Stock</th><th className="px-4 py-2.5 font-medium">Expiry</th><th className="px-4 py-2.5" /></tr>
+            </thead>
+            <tbody>
+              {shown.map((product) => (
+                <ProductRow key={product.id} product={product} currency={currency} expiry={expiryMap.get(product.id)} onEdit={() => setDialog({ key: Date.now(), product })} onAdjust={() => setAdjustTarget({ id: product.id, name: product.name, stock: product.stock })} onArchive={() => archive(product)} />
+              ))}
+            </tbody>
+          </table>
+        </div>
+      )}
 
       <AnimatePresence>
-        {scanFeedback && (
-          <motion.div
-            initial={{ opacity: 0, y: 20 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            className={`fixed bottom-6 left-1/2 -translate-x-1/2 z-[100] text-white text-sm px-4 py-2 rounded-full shadow-lg ${scanFeedback.type === "success" ? "bg-emerald-500" : "bg-destructive"}`}
-          >
-            {scanFeedback.message}
-          </motion.div>
-        )}
+        {toast ? (
+          <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 20 }} className={cn("fixed bottom-6 left-1/2 z-[100] -translate-x-1/2 rounded-full px-4 py-2 text-sm text-white shadow-lg", toast.ok ? "bg-emerald-500" : "bg-destructive")}>{toast.text}</motion.div>
+        ) : null}
       </AnimatePresence>
 
-      <CameraBarcodeScanner
-        open={cameraScannerOpen}
-        onOpenChange={setCameraScannerOpen}
-        onDetect={handleCameraDetect}
-      />
-
-      <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-w-md max-h-[90vh] overflow-y-auto">
-          <DialogHeader>
-            <DialogTitle>{editingId ? "Edit Product" : "Add Product"}</DialogTitle>
-          </DialogHeader>
-          <form onSubmit={handleSubmit} className="space-y-3 sm:space-y-4 pt-2">
-            <div className="space-y-1.5 sm:space-y-2">
-              <Label className="text-xs sm:text-sm">Product Image (optional)</Label>
-              <div className="flex items-center gap-3">
-                <div className="h-16 w-16 rounded-lg border border-border bg-muted/30 flex items-center justify-center overflow-hidden shrink-0">
-                  {uploadingImage ? (
-                    <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
-                  ) : form.imageUrl ? (
-                    <img src={form.imageUrl} alt="" className="h-full w-full object-cover" />
-                  ) : (
-                    <ImageIcon className="h-5 w-5 text-muted-foreground/40" />
-                  )}
-                </div>
-                <label className="flex-1">
-                  <input type="file" accept="image/*" onChange={handleImageSelect} className="hidden" />
-                  <span className="inline-flex h-9 items-center justify-center rounded-lg border border-input bg-background px-3 text-xs cursor-pointer hover:bg-muted/50 transition-colors">
-                    {form.imageUrl ? "Change image" : "Upload image"}
-                  </span>
-                </label>
-              </div>
-            </div>
-            <div className="space-y-1.5 sm:space-y-2">
-              <Label className="text-xs sm:text-sm">Product Name</Label>
-              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Enter product name" required className="h-9 sm:h-10 text-sm" />
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              <div className="space-y-1.5 sm:space-y-2">
-                <Label className="text-xs sm:text-sm">SKU (optional)</Label>
-                <Input
-                  value={form.sku}
-                  onChange={(e) => setForm((f) => ({ ...f, sku: e.target.value }))}
-                  placeholder="SKU-001"
-                  className="h-9 sm:h-10 text-sm"
-                />
-              </div>
-
-              <div className="space-y-1.5 sm:space-y-2">
-                <Label className="text-xs sm:text-sm">Barcode (optional)</Label>
-                <div className="flex gap-1.5">
-                  <Input
-                    placeholder="Barcode — scan or type"
-                    value={form.barcode}
-                    onChange={(e) => setForm((f) => ({ ...f, barcode: e.target.value }))}
-                    className="h-9 sm:h-10 text-sm flex-1"
-                  />
-                  <Button type="button" variant="outline" size="icon" className="h-9 w-9 sm:h-10 sm:w-10 shrink-0" onClick={openScanAssign}>
-                    <Camera className="h-4 w-4" />
-                  </Button>
-                </div>
-              </div>
-
-              <div className="space-y-1.5 sm:space-y-2 col-span-2">
-                <Label className="text-xs sm:text-sm">Category</Label>
-                <Input
-                  value={form.category}
-                  onChange={(e) => setForm((f) => ({ ...f, category: e.target.value }))}
-                  placeholder="Electronics"
-                  className="h-9 sm:h-10 text-sm"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              <div className="space-y-1.5 sm:space-y-2">
-                <Label className="text-xs sm:text-sm">Selling Price</Label>
-                <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input type="number" step="0.01" value={form.price} onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))} className="pl-9 h-9 sm:h-10 text-sm" placeholder="0.00" required />
-                </div>
-              </div>
-              <div className="space-y-1.5 sm:space-y-2">
-                <Label className="text-xs sm:text-sm">Cost Price (optional)</Label>
-                <div className="relative">
-                  <DollarSign className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input type="number" step="0.01" value={form.cost} onChange={(e) => setForm((f) => ({ ...f, cost: e.target.value }))} className="pl-9 h-9 sm:h-10 text-sm" placeholder="0.00" />
-                </div>
-              </div>
-            </div>
-            <div className="grid grid-cols-2 gap-2 sm:gap-3">
-              {editingId ? (
-                <div className="space-y-1.5 sm:space-y-2">
-                  <Label className="text-xs sm:text-sm">Stock here</Label>
-                  <div className="flex h-9 sm:h-10 items-center justify-between rounded-lg border border-input px-3">
-                    <span className="text-sm font-semibold">{editingProduct?.stock ?? 0}</span>
-                    <Button
-                      type="button"
-                      variant="ghost"
-                      size="sm"
-                      className="h-7 px-2 text-xs"
-                      disabled={!editingProduct}
-                      onClick={() => editingProduct && setAdjustTarget({ id: editingProduct.id, name: editingProduct.name, stock: editingProduct.stock })}
-                    >
-                      <ArrowUpDown className="mr-1 h-3 w-3" /> Adjust
-                    </Button>
-                  </div>
-                </div>
-              ) : (
-                <div className="space-y-1.5 sm:space-y-2">
-                  <Label className="text-xs sm:text-sm">Initial Stock</Label>
-                  <div className="relative">
-                    <Box className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                    <Input type="number" value={form.stock} onChange={(e) => setForm((f) => ({ ...f, stock: e.target.value }))} className="pl-9 h-9 sm:h-10 text-sm" placeholder="0" />
-                  </div>
-                </div>
-              )}
-              <div className="space-y-1.5 sm:space-y-2">
-                <Label className="text-xs sm:text-sm">Low Stock Alert</Label>
-                <div className="relative">
-                  <AlertTriangle className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                  <Input type="number" value={form.lowStockAt} onChange={(e) => setForm((f) => ({ ...f, lowStockAt: e.target.value }))} className="pl-9 h-9 sm:h-10 text-sm" placeholder="3" />
-                </div>
-              </div>
-            </div>
-            <Button type="submit" className="w-full h-9 sm:h-11 text-sm" disabled={createProduct.isPending || updateProduct.isPending}>
-              {createProduct.isPending || updateProduct.isPending ? (
-                <span className="flex items-center gap-2">
-                  <RotateCcw className="h-4 w-4 animate-spin" /> Saving...
-                </span>
-              ) : (
-                editingId ? "Update Product" : "Add Product"
-              )}
-            </Button>
-          </form>
-          {editingId ? (
-            <div className="space-y-2 border-t pt-3">
-              <p className="text-xs font-semibold text-muted-foreground">Stock history</p>
-              <StockHistoryList productId={editingId} />
-            </div>
-          ) : null}
-        </DialogContent>
-      </Dialog>
-
-      <BulkProductImport open={bulkImportOpen} onClose={() => setBulkImportOpen(false)} />
-
+      <ProductDialog key={dialog?.key ?? 0} open={!!dialog} onOpenChange={(open) => !open && setDialog(null)} product={dialog?.product ?? null} initialBarcode={dialog?.barcode} categories={categories} currency={currency} />
       <StockAdjustDialog product={adjustTarget} onOpenChange={(next) => !next && setAdjustTarget(null)} />
-    </motion.div>
+      <BulkProductImport open={importOpen} onClose={() => setImportOpen(false)} />
+      <CameraBarcodeScanner open={scanOpen} onOpenChange={setScanOpen} onDetect={onScan} />
+    </div>
   );
 }

@@ -158,6 +158,10 @@ export default function POSPage() {
       ? "Choose a customer to sell on credit."
       : later && total <= 0
         ? "There's nothing to collect later."
+        : method === "STORE_CREDIT" && !draft.customerId
+        ? "Choose a customer to pay with store credit."
+        : method === "STORE_CREDIT" && (customer?.creditBalance ?? 0) < total
+          ? `${customer?.name ?? "This customer"} has ${money(currency, customer?.creditBalance ?? 0)} in credit, which doesn't cover ${money(currency, total)}.`
         : depositBad
           ? "The deposit must be less than the total."
           : cashShort

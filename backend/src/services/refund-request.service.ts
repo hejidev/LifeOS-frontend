@@ -178,7 +178,7 @@ async function ownedRequest(userId: string, id: string) {
   return request;
 }
 
-export async function approve(userId: string, id: string, ownerName: string) {
+export async function approve(userId: string, id: string, ownerName: string, refundTo: "ORIGINAL" | "CREDIT" = "ORIGINAL") {
   const request = await ownedRequest(userId, id);
 
   const claimed = await prisma.refundRequest.updateMany({
@@ -187,10 +187,15 @@ export async function approve(userId: string, id: string, ownerName: string) {
   });
   if (claimed.count === 0) throw new AppError("This request was already handled.", 409);
 
-  const lines = Array.isArray(request.items) ? (request.items as unknown as RequestItem[]).map((item) => ({ itemId: item.itemId, quantity: item.quantity })) : null;
+  let lines = Array.isArray(request.items) ? (request.items as unknown as RequestItem[]).map((item) => ({ itemId: item.itemId, quantity: item.quantity })) : null;
 
   try {
-    if (lines) await processReturn(userId, request.saleId, lines, { restock: request.restock, actor: { type: "OWNER", id: userId, name: ownerName } });
+    if (!lines && refundTo === "CREDIT") {
+      const sale = await prisma.bizSale.findFirst({ where: { id: request.saleId, userId }, include: { items: true } });
+      if (!sale) throw new AppError("Sale not found", 404);
+      lines = sale.items.filter((item) => item.quantity - item.returned > 0).map((item) => ({ itemId: item.id, quantity: item.quantity - item.returned }));
+    }
+    if (lines) await processReturn(userId, request.saleId, lines, { restock: request.restock, refundTo, actor: { type: "OWNER", id: userId, name: ownerName } });
     else await businessService.updateSaleStatus(userId, request.saleId, "REFUNDED");
   } catch (err) {
     await prisma.refundRequest.updateMany({ where: { id }, data: { status: "PENDING", decidedByName: null, decidedAt: null } });

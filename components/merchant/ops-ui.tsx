@@ -9,9 +9,9 @@ export const money = (currency: string, value: unknown) =>
 
 export const when = (iso: string) => new Date(iso).toLocaleString([], { dateStyle: "medium", timeStyle: "short" });
 
-const PAYMENTS: Record<string, string> = { CASH: "Cash", CARD: "Card", TRANSFER: "Transfer", MOBILE_MONEY: "Mobile money" };
+const PAYMENTS: Record<string, string> = { CASH: "Cash", CARD: "Card", TRANSFER: "Transfer", MOBILE_MONEY: "Mobile money", STORE_CREDIT: "Store credit" };
 export const paymentLabel = (method: string) => PAYMENTS[method] ?? method.replace(/_/g, " ").toLowerCase();
-export const METHODS = ["CASH", "CARD", "TRANSFER", "MOBILE_MONEY"] as const;
+export const METHODS = ["CASH", "CARD", "TRANSFER", "MOBILE_MONEY", "STORE_CREDIT"] as const;
 
 export function whatsappNumber(phone: string) {
   const digits = phone.replace(/\D/g, "");
@@ -105,7 +105,7 @@ export function HourBars({ hourly }: { hourly: { hour: number; total: number; co
   );
 }
 
-const MIX: Record<string, string> = { CASH: "bg-emerald-500", CARD: "bg-primary", TRANSFER: "bg-sky-500", MOBILE_MONEY: "bg-orange-400" };
+const MIX: Record<string, string> = { CASH: "bg-emerald-500", CARD: "bg-primary", TRANSFER: "bg-sky-500", MOBILE_MONEY: "bg-orange-400", STORE_CREDIT: "bg-violet-500" };
 
 export function MixBar({ rows, currency }: { rows: { method: string; count: number; total: number }[]; currency: string }) {
   const sum = rows.reduce((total, row) => total + row.total, 0);

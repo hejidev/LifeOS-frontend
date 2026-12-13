@@ -1,47 +1,41 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { motion } from "framer-motion";
-import { LucideIcon } from "lucide-react";
-import { SidebarMenuButton, SidebarMenuItem } from "@/components/ui/sidebar";
-import { Badge } from "@/components/ui/badge";
+import type { LucideIcon } from "lucide-react";
+import { SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem, useSidebar } from "@/components/ui/sidebar";
+import type { NavBadge } from "@/lib/hooks/use-nav-badges";
+import { cn } from "@/lib/utils";
 
-interface MerchantNavItemProps {
+const TONES = {
+  danger: "bg-red-500 text-white",
+  warning: "bg-amber-500 text-white",
+  primary: "bg-primary text-primary-foreground",
+};
+
+interface Props {
   href: string;
   label: string;
   icon: LucideIcon;
-  badge?: number | string;
+  active: boolean;
+  badge?: NavBadge;
 }
 
-export function MerchantNavItem({ href, label, icon: Icon, badge }: MerchantNavItemProps) {
-  const pathname = usePathname();
-  const active = pathname === href || pathname.startsWith(`${href}/`);
+export function MerchantNavItem({ href, label, icon: Icon, active, badge }: Props) {
+  const { setOpenMobile } = useSidebar();
 
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton
-        asChild
-        tooltip={label}
-        isActive={active}
-        className="group relative h-10 overflow-hidden rounded-xl text-sm transition-all duration-200 hover:translate-x-0.5 hover:bg-accent"
-      >
-        <Link href={href} className="flex items-center gap-3">
-          {active && (
-            <motion.div
-              layoutId="merchant-sidebar-active"
-              className="absolute left-0 top-1 bottom-1 w-1 rounded-r-full bg-primary"
-            />
-          )}
-          <Icon className="h-4 w-4 shrink-0" />
-          <span className="flex-1 truncate text-sm">{label}</span>
-          {badge && (
-            <Badge variant="secondary" className="rounded-full text-[10px] px-1.5 py-0">
-              {badge}
-            </Badge>
-          )}
+      <SidebarMenuButton asChild isActive={active} tooltip={badge ? `${label} (${badge.count})` : label}>
+        <Link href={href} onClick={() => setOpenMobile(false)}>
+          <Icon className="h-4 w-4" />
+          <span>{label}</span>
         </Link>
       </SidebarMenuButton>
+      {badge ? (
+        <SidebarMenuBadge className={cn("rounded-full px-1.5 text-[10px] font-bold", TONES[badge.tone])}>
+          {badge.count > 99 ? "99+" : badge.count}
+        </SidebarMenuBadge>
+      ) : null}
     </SidebarMenuItem>
   );
 }

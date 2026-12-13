@@ -626,6 +626,9 @@ model BizProfile {
   suppliers                Supplier[]
   purchaseOrders           PurchaseOrder[]
   stocktakes               Stocktake[]
+
+  creditEntries            CreditEntry[]
+  productBatches           ProductBatch[]
 }
 
 model BizProduct {
@@ -646,6 +649,7 @@ model BizProduct {
   user           User             @relation(fields: [userId], references: [id], onDelete: Cascade)
   saleItems      BizSaleItem[]
   storeInventory StoreInventory[]
+  batches        ProductBatch[]
 
   @@unique([userId, barcode])
   @@index([userId])
@@ -653,17 +657,19 @@ model BizProduct {
 }
 
 model BizCustomer {
-  id            String    @id @default(uuid())
+  id            String        @id @default(uuid())
   userId        String
   name          String
   phone         String?
   email         String?
   notes         String?
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
-  loyaltyPoints Int       @default(0)
-  user          User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  loyaltyPoints Int           @default(0)
+  user          User          @relation(fields: [userId], references: [id], onDelete: Cascade)
   sales         BizSale[]
+  creditBalance Decimal       @default(0)
+  creditEntries CreditEntry[]
 
   @@index([userId])
 }
@@ -1487,6 +1493,53 @@ model StocktakeItem {
   @@unique([stocktakeId, productId])
 }
 
+enum CreditEntryKind {
+  ISSUE
+  SPEND
+  ADJUSTMENT
+  REVERSAL
+}
+
+model CreditEntry {
+  id           String          @id @default(uuid())
+  bizProfileId String
+  customerId   String
+  storeId      String?
+  kind         CreditEntryKind
+  amount       Decimal
+  balanceAfter Decimal
+  saleId       String?
+  reason       String?
+  actorType    String
+  actorId      String?
+  actorName    String
+  createdAt    DateTime        @default(now())
+  bizProfile   BizProfile      @relation(fields: [bizProfileId], references: [id], onDelete: Cascade)
+  customer     BizCustomer     @relation(fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([customerId, createdAt])
+  @@index([bizProfileId, createdAt])
+  @@index([saleId])
+}
+
+model ProductBatch {
+  id             String     @id @default(uuid())
+  bizProfileId   String
+  storeId        String
+  productId      String
+  code           String?
+  quantity       Int
+  manufacturedAt DateTime?  @db.Date
+  expiresAt      DateTime?  @db.Date
+  lastAlertDays  Int?
+  createdAt      DateTime   @default(now())
+  bizProfile     BizProfile @relation(fields: [bizProfileId], references: [id], onDelete: Cascade)
+  product        BizProduct @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([bizProfileId, expiresAt])
+  @@index([productId, storeId])
+}
+
 enum SaleConfirmation {
   NOT_REQUIRED
   AWAITING
@@ -1565,6 +1618,7 @@ enum AccountType {
   CASH
   BANK
   MOBILE_MONEY
+  STORE_CREDIT
   CARD
   SAVINGS
   INVESTMENT
@@ -1696,6 +1750,7 @@ enum BizPaymentMethod {
   CARD
   TRANSFER
   MOBILE_MONEY
+  STORE_CREDIT
 }
 
 enum BizSaleStatus {

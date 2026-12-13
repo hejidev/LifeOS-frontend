@@ -27,8 +27,11 @@ export const ownerList = asyncHandler(async (req: AuthenticatedRequest, res: Res
 
 export const ownerCount = asyncHandler(async (req: AuthenticatedRequest, res: Response) => res.json({ count: await service.pendingCount(req.user!.id) }));
 
-export const ownerApprove = asyncHandler(async (req: AuthenticatedRequest, res: Response) => res.json(await service.approve(req.user!.id, req.params.id, owner(req))));
+export const ownerApprove = asyncHandler(async (req: AuthenticatedRequest, res: Response) =>
+  res.json(await service.approve(req.user!.id, req.params.id, owner(req), req.body.refundTo))
+);
 
 export const ownerDecline = asyncHandler(async (req: AuthenticatedRequest, res: Response) =>
   res.json(await service.decline(req.user!.id, req.params.id, req.body.note, owner(req)))
 );
+

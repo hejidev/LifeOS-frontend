@@ -69,9 +69,14 @@ import * as familyController from "./controllers/family.controller";
 import { validate } from "./middlewares/validate.middleware";
 import { acceptInviteSchema } from "./validators/family.validator";
 
+import saleReturnRoutes from "./routes/sale-return.routes";
+import storeCreditRoutes from "./routes/store-credit.routes";
+import inventoryRoutes from "./routes/inventory.routes";
+
 import familySpaceRoutes from "./routes/family-space.routes";
 
 import financeExtrasRoutes from "./routes/finance-extras.routes";
+
 
 import discoverRoutes from "./routes/discover.routes";
 import unsubscribeRoutes from "./routes/unsubscribe.routes";
@@ -173,6 +178,9 @@ app.use("/api", pingRoutes);
 // Every router with its OWN specific prefix — must be tried before the
 // generic "/api" block below, or Express's prefix-matching lets the
 // generic block's blanket requireAuth intercept these requests first.
+app.use("/api/sale-returns", saleReturnRoutes);
+app.use("/api/inventory", inventoryRoutes);
+app.use("/api/store-credit", storeCreditRoutes);
 app.use("/api/payment-confirmation", paymentConfirmationRoutes);
 app.use("/api/refund-requests", refundRequestRoutes);
 app.use("/api/purchasing", purchasingRoutes);
