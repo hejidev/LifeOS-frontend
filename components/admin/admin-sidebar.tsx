@@ -41,7 +41,7 @@ export function AdminSidebar() {
           {nav
             .filter((item) => item.always || caps.includes(item.cap!))
             .map((item) => (
-              <MerchantNavItem key={item.href} href={item.href} label={item.label} icon={item.icon} />
+              <MerchantNavItem key={item.href} href={item.href} label={item.label} icon={item.icon} active={false} />
             ))}
         </SidebarMenu>
       </SidebarContent>

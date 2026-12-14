@@ -50,7 +50,7 @@ export function SuperAdminSidebar() {
             <SidebarContent>
                 <SidebarMenu>
                     {nav.map((item) => (
-                        <MerchantNavItem key={item.href} href={item.href} label={item.label} icon={item.icon} />
+                        <MerchantNavItem key={item.href} href={item.href} label={item.label} icon={item.icon} active={false} />
                     ))}
                 </SidebarMenu>
             </SidebarContent>
